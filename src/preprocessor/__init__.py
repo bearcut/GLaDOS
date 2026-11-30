@@ -1,5 +1,5 @@
 """Preprocessor modules for input normalization and decoding."""
 
-from src.preprocessor.normalizer import PreNormalizer
+from preprocessor.normalizer import PreTokenizerNormalizer
 
-__all__ = ["PreNormalizer"]
+__all__ = ["PreTokenizerNormalizer"]

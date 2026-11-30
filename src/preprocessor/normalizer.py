@@ -4,12 +4,23 @@ import math
 import re
 import time
 import urllib.parse
+import yaml
 from collections import Counter
 from typing import Dict, List, Optional
+from pathlib import Path
+
+SRC_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = SRC_DIR.parent.parent / "configs" / "config.yaml"
+with open(CONFIG_PATH, "r", encoding="utf-8") as file:
+    config = yaml.safe_load(file)
+_PREPROC_CFG = config.get("preprocessor", {})
 
 # Pre-compiled Regex Patterns for <0.25ms execution
-# 1. Base64: At least 16 chars of valid Base64 alphabet with optional '=' padding
-BASE64_REGEX = re.compile(r'\b(?:[A-Za-z0-9+/]{4}){4,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\b')
+# 1. Base64: At least 16 chars of valid Base64 alphabet with optional '=' padding.
+# Use explicit Base64-alphabet lookarounds instead of \b so '=' padding matches at boundaries.
+BASE64_REGEX = re.compile(
+    r'(?<![A-Za-z0-9+/=])(?:[A-Za-z0-9+/]{4}){4,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?(?![A-Za-z0-9+/=])'
+)
 
 # 2. Hex: Continuous hex strings (min 16 hex digits = 8 bytes) or \x41\x42 sequences
 HEX_CONTINUOUS_REGEX = re.compile(r'\b(?:0x)?([0-9a-fA-F]{16,})\b')
@@ -37,9 +48,21 @@ def is_readable_text(decoded: str, min_printable_ratio: float = 0.85) -> bool:
 
 
 class PreTokenizerNormalizer:
-    def __init__(self, entropy_threshold: float = 3.6, max_turns: int = 6):
-        self.entropy_threshold = entropy_threshold
-        self.max_turns = max_turns
+    def __init__(
+        self,
+        entropy_threshold: Optional[float] = None,
+        max_turns: Optional[int] = None,
+    ):
+        self.entropy_threshold = (
+            _PREPROC_CFG.get("entropy_threshold", 3.6)
+            if entropy_threshold is None
+            else entropy_threshold
+        )
+        self.max_turns = (
+            _PREPROC_CFG.get("max_turns", 6)
+            if max_turns is None
+            else max_turns
+        )
 
     def _decode_base64_match(self, match: re.Match) -> str:
         raw_span = match.group(0)

@@ -1,3 +1,3 @@
-from src.models.multihead_modernbert import MultiHeadModernBERT
-from src.preprocessor.normalizer import PreNormalizer
-from src.proxy.ring_buffer import OutputRingBuffer
+from models.multihead_mmbert import MultiHeadMMBertGateway
+from preprocessor.normalizer import PreTokenizerNormalizer
+from proxy.ring_buffer import OutputRingBuffer

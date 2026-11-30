@@ -1,5 +1,5 @@
-"""Model definitions for single-pass multi-head ModernBERT architecture."""
+"""Model definitions for single-pass multi-head mmBERT architecture."""
 
-from src.models.multihead_modernbert import MultiHeadModernBERT
+from models.multihead_mmbert import MultiHeadMMBertGateway
 
-__all__ = ["MultiHeadModernBERT"]
+__all__ = ["MultiHeadMMBertGateway"]
