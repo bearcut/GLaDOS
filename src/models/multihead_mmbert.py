@@ -7,7 +7,7 @@ class MultiHeadMMBertGateway(nn.Module):
     def __init__(
         self,
         model_name: str = "jhu-clsp/mmbert-base",
-        num_inj_classes: int = 4,
+        num_inj_classes: int = 2,
         num_route_classes: int = 3,
         num_pii_classes: int = 7,
         attn_impl: str = "sdpa"
@@ -56,7 +56,7 @@ class MultiHeadMMBertGateway(nn.Module):
         # 2. Slice [CLS] token (index 0) for sequence-level tasks
         cls_embedding = last_hidden_state[:, 0, :]     # Shape: [Batch, 768]
 
-        logits_inj = self.head_injection(cls_embedding)   # Shape: [Batch, 4]
+        logits_inj = self.head_injection(cls_embedding)   # Shape: [Batch, 2]
         logits_route = self.head_router(cls_embedding)    # Shape: [Batch, 3]
 
         # 3. Use all token embeddings for token-level PII NER
@@ -123,7 +123,7 @@ if __name__ == "__main__":
     # Verify Shapes & Telemetry
     print("\n--- TENSOR SHAPE VERIFICATION ---")
     print(f"Backbone last_hidden_state : {tuple(out['last_hidden_state'].shape)}  (Expected: [{Batch_Size}, {Seq_Len}, 768])")
-    print(f"Head 1 (Injection Logits)  : {tuple(out['logits_inj'].shape)}      (Expected: [{Batch_Size}, 4])")
+    print(f"Head 1 (Injection Logits)  : {tuple(out['logits_inj'].shape)}      (Expected: [{Batch_Size}, 2])")
     print(f"Head 2 (Router Logits)     : {tuple(out['logits_route'].shape)}      (Expected: [{Batch_Size}, 3])")
     print(f"Head 3 (PII NER Logits)    : {tuple(out['logits_pii'].shape)}  (Expected: [{Batch_Size}, {Seq_Len}, 7])")
     print(f"Output Data Type           : {out['logits_inj'].dtype}")
