@@ -5,7 +5,7 @@ model:
   dropout: 0.1
   attn_implementation: "sdpa"
   dtype: "bfloat16"
-  unfreeze_top_k_layers: 4
+  unfreeze_top_k_layers: 6
 
   # Parallel Classification Head Dimensions
   heads:
@@ -55,8 +55,8 @@ training:
 
   # Asymmetric Cross-Entropy & Label Smoothing for Head 1 (< 0.5% Benign FPR target)
   # [Benign, Injection]: weighting Benign at 1.25 penalizes false positives harder.
-  injection_class_weights: [1.25, 1.0]
-  label_smoothing: 0.05
+  injection_class_weights: [2.5, 1.0]
+  label_smoothing: 0.01
 
   # Paths (relative to project root)
   train_parquet: "src/training/security/train.parquet"
