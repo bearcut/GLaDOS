@@ -10,6 +10,7 @@ model:
   # Parallel Classification Head Dimensions
   heads:
     num_injection_classes: 2         # 0: Benign, 1: Injection / Jailbreak
+    injection_bottleneck_size: 256   # Bottleneck MLP hidden width for Head 1
     num_routing_classes: 3           # 0: Trivial, 1: Fast LLM, 2: Deep Reasoning LLM
     num_pii_classes: 7               # 0: O, 1: B-API_KEY, 2: I-API_KEY, 3: B-EMAIL, 4: I-EMAIL, 5: B-PAN, 6: I-PAN
 

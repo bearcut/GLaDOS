@@ -1,8 +1,12 @@
 """Shared mmBERT encoder backbone library for GlaDos."""
 
+from pathlib import Path
+
 import torch
 from torch import nn
 from transformers import AutoConfig, AutoModel
+
+from models._config import load_model_config, resolve_dtype
 
 
 class MMBertBackbone(nn.Module):
@@ -10,21 +14,33 @@ class MMBertBackbone(nn.Module):
 
     def __init__(
         self,
-        model_name: str = "jhu-clsp/mmbert-base",
-        attn_impl: str = "sdpa",
-        dtype: torch.dtype = torch.bfloat16,
-        unfreeze_top_k_layers: int = 4,
+        model_name: str | None = None,
+        attn_impl: str | None = None,
+        dtype: str | torch.dtype | None = None,
+        unfreeze_top_k_layers: int | None = None,
+        config_path: str | Path | None = None,
     ):
         super().__init__()
-        self.model_name = model_name
-        self.unfreeze_top_k_layers = unfreeze_top_k_layers
+        model_cfg = load_model_config(config_path)
 
-        self.config = AutoConfig.from_pretrained(model_name)
+        resolved_name = model_cfg["name"] if model_name is None else model_name
+        resolved_attn = model_cfg["attn_implementation"] if attn_impl is None else attn_impl
+        resolved_dtype = resolve_dtype(model_cfg["dtype"] if dtype is None else dtype)
+        resolved_top_k = (
+            model_cfg["unfreeze_top_k_layers"]
+            if unfreeze_top_k_layers is None
+            else unfreeze_top_k_layers
+        )
+
+        self.model_name: str = resolved_name
+        self.unfreeze_top_k_layers: int = resolved_top_k
+
+        self.config = AutoConfig.from_pretrained(resolved_name)
         self.backbone = AutoModel.from_pretrained(
-            model_name,
+            resolved_name,
             config=self.config,
-            attn_implementation=attn_impl,
-            dtype=dtype,
+            attn_implementation=resolved_attn,
+            dtype=resolved_dtype,
         )
         self.hidden_size: int = self.config.hidden_size
 

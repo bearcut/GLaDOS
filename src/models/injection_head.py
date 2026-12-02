@@ -1,7 +1,11 @@
 """Head 1: Prompt injection & jailbreak classification head."""
 
+from pathlib import Path
+
 import torch
 from torch import nn
+
+from models._config import load_model_config, resolve_dtype
 
 
 class InjectionHead(nn.Module):
@@ -9,22 +13,38 @@ class InjectionHead(nn.Module):
 
     def __init__(
         self,
-        hidden_size: int = 768,
-        bottleneck_size: int = 256,
-        num_classes: int = 2,
-        dropout: float = 0.1,
-        dtype: torch.dtype | None = None,
+        hidden_size: int | None = None,
+        bottleneck_size: int | None = None,
+        num_classes: int | None = None,
+        dropout: float | None = None,
+        dtype: str | torch.dtype | None = None,
+        config_path: str | Path | None = None,
     ):
         super().__init__()
-        self.classifier = nn.Sequential(
-            nn.Linear(hidden_size, bottleneck_size),
-            nn.GELU(),
-            nn.LayerNorm(bottleneck_size),
-            nn.Dropout(dropout),
-            nn.Linear(bottleneck_size, num_classes),
+        model_cfg = load_model_config(config_path)
+        heads_cfg = model_cfg["heads"]
+
+        resolved_hidden = model_cfg["hidden_size"] if hidden_size is None else hidden_size
+        resolved_bottleneck = (
+            heads_cfg["injection_bottleneck_size"]
+            if bottleneck_size is None
+            else bottleneck_size
         )
-        if dtype is not None:
-            self.to(dtype=dtype)
+        resolved_classes = (
+            heads_cfg["num_injection_classes"] if num_classes is None else num_classes
+        )
+        resolved_dropout = model_cfg["dropout"] if dropout is None else dropout
+        resolved_dtype = resolve_dtype(dtype)
+
+        self.classifier = nn.Sequential(
+            nn.Linear(resolved_hidden, resolved_bottleneck),
+            nn.GELU(),
+            nn.LayerNorm(resolved_bottleneck),
+            nn.Dropout(resolved_dropout),
+            nn.Linear(resolved_bottleneck, resolved_classes),
+        )
+        if resolved_dtype is not None:
+            self.to(dtype=resolved_dtype)
 
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
         """
