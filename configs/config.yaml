@@ -53,6 +53,11 @@ training:
     routing: 0.6
     pii: 1.0
 
+  # Asymmetric Cross-Entropy & Label Smoothing for Head 1 (< 0.5% Benign FPR target)
+  # [Benign, Injection]: weighting Benign at 1.25 penalizes false positives harder.
+  injection_class_weights: [1.25, 1.0]
+  label_smoothing: 0.05
+
   # Paths (relative to project root)
   train_parquet: "src/training/security/train.parquet"
   test_parquet: "src/training/security/test.parquet"

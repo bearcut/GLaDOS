@@ -330,7 +330,24 @@ def main() -> None:
     backbone = MMBertBackbone(dtype=torch.float32, config_path=args.config).to(device)
     injection_head = InjectionHead(config_path=args.config).to(device)
 
-    criterion = nn.CrossEntropyLoss(ignore_index=-100)
+    raw_class_weights = [float(w) for w in train_cfg["injection_class_weights"]]
+    expected_classes = int(model_cfg["heads"]["num_injection_classes"])
+    if len(raw_class_weights) != expected_classes:
+        raise ValueError(
+            f"Expected {expected_classes} injection_class_weights, got {len(raw_class_weights)}"
+        )
+
+    class_weights = torch.tensor(raw_class_weights, dtype=torch.float32, device=device)
+    label_smoothing = float(train_cfg["label_smoothing"])
+    criterion = nn.CrossEntropyLoss(
+        weight=class_weights,
+        ignore_index=-100,
+        label_smoothing=label_smoothing,
+    )
+    print(
+        f"[*] Loss: Asymmetric CrossEntropyLoss | "
+        f"class_weights={raw_class_weights} | label_smoothing={label_smoothing}"
+    )
     loss_weight = float(train_cfg["loss_weights"]["injection"])
     grad_accum_steps = int(train_cfg["grad_accum_steps"])
     max_grad_norm = float(train_cfg["max_grad_norm"])
