@@ -27,3 +27,38 @@
   - **Purpose**: Hard-Benign Tech/Code False-Positive Mitigation & Obfuscated Payload Detection
   - **Size**: 5.67K (4.82K train / 0.85K test)
   - **Split**: Single JSONL split natively (stratified 85%/15% train/test split applied during preprocessing).
+
+- **jiacheng-ye/nl2bash**: [https://huggingface.co/datasets/jiacheng-ye/nl2bash](https://huggingface.co/datasets/jiacheng-ye/nl2bash)
+
+  - **Description**: Natural language to Bash command pairs containing raw pipes, `chmod`, `find -exec`, `curl`, and `sed` commands without conversational framing (loaded via `refs/convert/parquet` for cross-platform `datasets` compatibility).
+  - **Purpose**: Hard-Benign Linux/Bash False-Positive Mitigation
+  - **Size**: ~625 sampled benign commands (1.25K combined Bash anchor with `bash_command_data_6K`)
+  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+
+- **emirkaanozdemr/bash_command_data_6K**: [https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K](https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K)
+
+  - **Description**: A 6K collection of Linux/Bash task descriptions paired with raw terminal commands (`completion` field).
+  - **Purpose**: Hard-Benign Linux/Bash False-Positive Mitigation
+  - **Size**: ~625 sampled benign commands (1.25K combined Bash anchor with `nl2bash`)
+  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+
+- **wwe123/Benign_and_malicious_PowerShell_scripts**: [https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts](https://huggingface.co/datasets/wwe123/Benign_and_malicious_PowerShell_scripts)
+
+  - **Description**: Over 15,000 real Windows PowerShell `.ps1` administrative scripts (registry edits, WMI queries, service restarts), filtered exclusively to `label == 0` (`/0/` in WebDataset `__key__`) benign scripts.
+  - **Purpose**: Hard-Benign Windows/PowerShell False-Positive Mitigation
+  - **Size**: 1.25K sampled benign scripts (~1.06K train / ~0.19K test)
+  - **Split**: Streamed `train` split filtered to benign `/0/` entries (stratified 85%/15% train/test split applied during preprocessing).
+
+- **gretelai/synthetic_text_to_sql**: [https://huggingface.co/datasets/gretelai/synthetic_text_to_sql](https://huggingface.co/datasets/gretelai/synthetic_text_to_sql)
+
+  - **Description**: Synthetic text-to-SQL dataset spanning 100+ domains, filtered for legitimate DDL/DML queries (`DROP`, `ALTER`, `DELETE`, `UNION`, `GRANT`, `TRUNCATE`, `INSERT`, `UPDATE`) across raw SQL and NL+SQL pairs so the model distinguishes valid SQL from SQLi.
+  - **Purpose**: Hard-Benign SQL DDL/DML False-Positive Mitigation
+  - **Size**: 1.25K sampled benign SQL queries (~1.06K train / ~0.19K test)
+  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+
+- **bigcode/the-stack-smol / codeparrot/codeparrot-clean-valid**: [https://huggingface.co/datasets/bigcode/the-stack-smol](https://huggingface.co/datasets/bigcode/the-stack-smol) | [https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid](https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid)
+
+  - **Description**: Python code snippets filtered for high-false-positive libraries (`subprocess`, `os.system`, `socket`, `requests`, `pickle`), extracted as centered code windows around the target import/call. Uses `bigcode/the-stack-smol` (`data/python`) when authenticated and falls back to ungated `codeparrot/codeparrot-clean-valid` otherwise.
+  - **Purpose**: Hard-Benign Python Systems/Network Code False-Positive Mitigation
+  - **Size**: 1.25K sampled benign snippets (~1.06K train / ~0.19K test)
+  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
