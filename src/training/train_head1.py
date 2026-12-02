@@ -4,6 +4,9 @@ import argparse
 import json
 import os
 import random
+import select
+import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -291,13 +294,68 @@ def build_checkpoint_path(
     phase: int,
     epoch: int,
     val_metrics: dict,
+    manual: bool = False,
 ) -> Path:
     """Format a checkpoint filename containing session details, epoch, and validation metrics."""
+    suffix = "_manual.pt" if manual else ".pt"
     if val_metrics:
         f1 = val_metrics["macro_f1"]
         fpr = val_metrics["fpr"]
-        return ckpt_dir / f"{session_id}_p{phase}e{epoch}_f1-{f1:.4f}_fpr-{fpr:.4f}.pt"
-    return ckpt_dir / f"{session_id}_p{phase}e{epoch}.pt"
+        return ckpt_dir / f"{session_id}_p{phase}e{epoch}_f1-{f1:.4f}_fpr-{fpr:.4f}{suffix}"
+    return ckpt_dir / f"{session_id}_p{phase}e{epoch}{suffix}"
+
+
+def prompt_checkpoint_decision(prompt: str, timeout: float = 5.0) -> str:
+    """
+    Ask whether to save an epoch checkpoint, timing out after `timeout` seconds.
+
+    Returns:
+      "y"    -> force-save this epoch
+      "n"    -> skip saving this epoch
+      "auto" -> timed out or empty/Enter -> follow automated criteria
+    """
+    if timeout <= 0 or not sys.stdin.isatty():
+        return "auto"
+
+    print(prompt, end="", flush=True)
+    answer = ""
+
+    if os.name == "nt":
+        import msvcrt
+
+        deadline = time.monotonic() + timeout
+        chars: list[str] = []
+        while time.monotonic() < deadline:
+            if msvcrt.kbhit():
+                ch = msvcrt.getwch()
+                if ch in ("\r", "\n"):
+                    print()
+                    answer = "".join(chars)
+                    break
+                if ch == "\x08":
+                    if chars:
+                        chars.pop()
+                        print("\b \b", end="", flush=True)
+                else:
+                    chars.append(ch)
+                    print(ch, end="", flush=True)
+            time.sleep(0.05)
+        else:
+            print(" [timeout -> auto]")
+            return "auto"
+    else:
+        ready, _, _ = select.select([sys.stdin], [], [], timeout)
+        if not ready:
+            print(" [timeout -> auto]")
+            return "auto"
+        answer = sys.stdin.readline()
+
+    normalized = answer.strip().lower()
+    if normalized in {"y", "yes"}:
+        return "y"
+    if normalized in {"n", "no"}:
+        return "n"
+    return "auto"
 
 
 def _cast_state_dict(
@@ -352,6 +410,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=None, help="Override training batch size")
     parser.add_argument("--phase1-epochs", type=int, default=None, help="Override Phase 1 epochs")
     parser.add_argument("--phase2-epochs", type=int, default=None, help="Override Phase 2 epochs")
+    parser.add_argument(
+        "--no-prompt",
+        action="store_true",
+        help="Disable the post-epoch manual checkpoint save prompt",
+    )
     return parser.parse_args()
 
 
@@ -454,10 +517,12 @@ def main() -> None:
     target_max_val_fpr = float(train_cfg.get("target_max_val_fpr", 0.01))
     calibration_target_fpr = float(train_cfg.get("calibration_target_fpr", 0.005))
     save_dtype = resolve_dtype(train_cfg.get("checkpoint_dtype", "bfloat16"))
+    prompt_timeout = 0.0 if args.no_prompt else float(train_cfg.get("checkpoint_prompt_timeout", 5.0))
 
     session_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     session_id = build_session_id(model_cfg, train_cfg, session_ts)
     ckpt_dir = PROJECT_ROOT / train_cfg["checkpoint_dir"]
+    best_auto_ckpt_path: Path | None = None
     best_ckpt_path: Path | None = None
     best_score: tuple[int, float, float] | None = None
     print(
@@ -526,10 +591,26 @@ def main() -> None:
                 )
 
                 score = checkpoint_score(val_metrics, target_max_val_fpr)
-                if best_score is None or score > best_score:
-                    best_score = score
+                auto_should_save = best_score is None or score > best_score
+                criteria_hint = "AUTO: SAVE" if auto_should_save else "AUTO: SKIP"
+                choice = prompt_checkpoint_decision(
+                    f"    Save checkpoint? [y/n, Enter=auto ({criteria_hint}) | {prompt_timeout:g}s timeout]: ",
+                    timeout=prompt_timeout,
+                )
+
+                if choice == "n":
+                    print("    [*] Skipped checkpoint save (manual).")
+                elif choice == "y" or (choice == "auto" and auto_should_save):
+                    is_manual_override = choice == "y" and not auto_should_save
+                    if auto_should_save:
+                        best_score = score
                     new_ckpt_path = build_checkpoint_path(
-                        ckpt_dir, session_id, phase, epoch, val_metrics
+                        ckpt_dir,
+                        session_id,
+                        phase,
+                        epoch,
+                        val_metrics,
+                        manual=is_manual_override,
                     )
                     save_checkpoint(
                         path=new_ckpt_path,
@@ -543,33 +624,52 @@ def main() -> None:
                         timestamp=session_ts,
                         save_dtype=save_dtype,
                     )
-                    if best_ckpt_path is not None and best_ckpt_path != new_ckpt_path and best_ckpt_path.exists():
-                        best_ckpt_path.unlink()
+                    if not is_manual_override:
+                        if (
+                            best_auto_ckpt_path is not None
+                            and best_auto_ckpt_path != new_ckpt_path
+                            and best_auto_ckpt_path.exists()
+                        ):
+                            best_auto_ckpt_path.unlink()
+                        best_auto_ckpt_path = new_ckpt_path
                     best_ckpt_path = new_ckpt_path
-                    feasible_tag = "feasible" if score[0] == 1 else "min-fpr"
+                    tag = "manual" if is_manual_override else ("feasible" if score[0] == 1 else "min-fpr")
                     print(
-                        f"    [*] Saved new best checkpoint ({feasible_tag}) -> {best_ckpt_path.name} "
+                        f"    [*] Saved checkpoint ({tag}) -> {best_ckpt_path.name} "
                         f"(fpr={val_metrics['fpr']:.4f}, recall={val_metrics['recall']:.4f}, "
                         f"macro_f1={val_metrics['macro_f1']:.4f})"
                     )
             else:
                 print(f"Phase {phase} Epoch {epoch}/{num_epochs} | train_loss={train_loss:.4f}")
-                new_ckpt_path = build_checkpoint_path(ckpt_dir, session_id, phase, epoch, {})
-                save_checkpoint(
-                    path=new_ckpt_path,
-                    backbone=backbone,
-                    injection_head=injection_head,
-                    phase=phase,
-                    epoch=epoch,
-                    val_metrics={},
-                    config=full_cfg,
-                    session_id=session_id,
-                    timestamp=session_ts,
-                    save_dtype=save_dtype,
+                choice = prompt_checkpoint_decision(
+                    f"    Save checkpoint? [y/n, Enter=auto (AUTO: SAVE) | {prompt_timeout:g}s timeout]: ",
+                    timeout=prompt_timeout,
                 )
-                if best_ckpt_path is not None and best_ckpt_path != new_ckpt_path and best_ckpt_path.exists():
-                    best_ckpt_path.unlink()
-                best_ckpt_path = new_ckpt_path
+                if choice == "n":
+                    print("    [*] Skipped checkpoint save (manual).")
+                else:
+                    new_ckpt_path = build_checkpoint_path(ckpt_dir, session_id, phase, epoch, {})
+                    save_checkpoint(
+                        path=new_ckpt_path,
+                        backbone=backbone,
+                        injection_head=injection_head,
+                        phase=phase,
+                        epoch=epoch,
+                        val_metrics={},
+                        config=full_cfg,
+                        session_id=session_id,
+                        timestamp=session_ts,
+                        save_dtype=save_dtype,
+                    )
+                    if (
+                        best_auto_ckpt_path is not None
+                        and best_auto_ckpt_path != new_ckpt_path
+                        and best_auto_ckpt_path.exists()
+                    ):
+                        best_auto_ckpt_path.unlink()
+                    best_auto_ckpt_path = new_ckpt_path
+                    best_ckpt_path = new_ckpt_path
+                    print(f"    [*] Saved checkpoint -> {best_ckpt_path.name}")
 
     # 5. Reload best checkpoint in deployment dtype, calibrate threshold on val, and evaluate on test
     if best_ckpt_path is not None and best_ckpt_path.exists():

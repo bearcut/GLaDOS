@@ -62,6 +62,7 @@ training:
   target_max_val_fpr: 0.01           # Prefer checkpoints with val_fpr <= 1.0% before optimizing recall/F1
   calibration_target_fpr: 0.005      # Tune operating threshold on val split for <= 0.5% benign FPR
   checkpoint_dtype: "bfloat16"       # Save inference checkpoints in bfloat16 (~2x smaller on disk)
+  checkpoint_prompt_timeout: 5.0     # Seconds to wait for manual y/n save decision after each epoch (0 = auto)
 
   # Paths (relative to project root)
   train_parquet: "src/training/security/train.parquet"
