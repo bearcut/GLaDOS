@@ -58,6 +58,11 @@ training:
   injection_class_weights: [2.5, 1.0]
   label_smoothing: 0.01
 
+  # FPR-Constrained Checkpoint Selection, Threshold Calibration & Storage
+  target_max_val_fpr: 0.01           # Prefer checkpoints with val_fpr <= 1.0% before optimizing recall/F1
+  calibration_target_fpr: 0.005      # Tune operating threshold on val split for <= 0.5% benign FPR
+  checkpoint_dtype: "bfloat16"       # Save inference checkpoints in bfloat16 (~2x smaller on disk)
+
   # Paths (relative to project root)
   train_parquet: "src/training/security/train.parquet"
   test_parquet: "src/training/security/test.parquet"

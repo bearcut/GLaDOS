@@ -133,7 +133,9 @@ def evaluate(
     criterion: nn.CrossEntropyLoss,
     device: torch.device,
     amp_dtype: torch.dtype,
-) -> dict:
+    threshold: float = 0.5,
+    return_probs: bool = False,
+) -> dict | tuple[dict, list[int], list[float]]:
     """Evaluate Head 1 and compute overall + per-source metrics and false-positive rates."""
     backbone.eval()
     injection_head.eval()
@@ -141,6 +143,7 @@ def evaluate(
 
     total_loss = 0.0
     num_batches = 0
+    all_probs: list[float] = []
     all_preds: list[int] = []
     all_labels: list[int] = []
     all_sources: list[str] = []
@@ -153,17 +156,20 @@ def evaluate(
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
             emb = backbone(input_ids, attention_mask)
             logits = injection_head(emb["cls_embedding"])
-            loss = criterion(logits, labels)
+            loss = criterion(logits.float(), labels)
 
         total_loss += float(loss.item())
         num_batches += 1
 
-        preds = torch.argmax(logits.float(), dim=-1).cpu().tolist()
+        inj_probs = torch.softmax(logits.float(), dim=-1)[:, 1].cpu().tolist()
+        preds = [1 if p >= threshold else 0 for p in inj_probs]
+        all_probs.extend(inj_probs)
         all_preds.extend(preds)
         all_labels.extend(labels.cpu().tolist())
         all_sources.extend(batch["sources"])
 
     metrics = _compute_metrics(all_labels, all_preds)
+    metrics["threshold"] = float(threshold)
     metrics["loss"] = total_loss / max(1, num_batches)
 
     # Per-source breakdown (critical for tracking hard-benign FPR & Hindi/Hinglish F1)
@@ -172,7 +178,51 @@ def evaluate(
     for source, group in eval_df.groupby("source"):
         per_source[str(source)] = _compute_metrics(group["label"].tolist(), group["pred"].tolist())
     metrics["per_source"] = per_source
+
+    if return_probs:
+        return metrics, all_labels, all_probs
     return metrics
+
+
+def checkpoint_score(val_metrics: dict, target_max_fpr: float) -> tuple[int, float, float]:
+    """
+    Rank checkpoints with an FPR constraint:
+      1) Feasible (val_fpr <= target_max_fpr) beats infeasible.
+      2) Among feasible checkpoints: maximize injection recall, then macro_f1.
+      3) Before any epoch is feasible: minimize val_fpr, then maximize macro_f1.
+    """
+    fpr = val_metrics["fpr"]
+    if fpr <= target_max_fpr:
+        return (1, val_metrics["recall"], val_metrics["macro_f1"])
+    return (0, -fpr, val_metrics["macro_f1"])
+
+
+def calibrate_threshold(
+    labels: list[int],
+    probs: list[float],
+    target_fpr: float = 0.005,
+) -> tuple[float, dict[str, float]]:
+    """
+    Sweep operating thresholds on the validation split to find the lowest threshold
+    satisfying val_fpr <= target_fpr (maximizing injection recall).
+    """
+    candidates = [round(i * 0.005, 3) for i in range(100, 200)]  # 0.500 .. 0.995
+    feasible: list[tuple[float, dict[str, float]]] = []
+    all_scored: list[tuple[float, dict[str, float]]] = []
+
+    for thresh in candidates:
+        preds = [1 if p >= thresh else 0 for p in probs]
+        m = _compute_metrics(labels, preds)
+        all_scored.append((thresh, m))
+        if m["fpr"] <= target_fpr:
+            feasible.append((thresh, m))
+
+    if feasible:
+        best_thresh, best_m = max(feasible, key=lambda item: (item[1]["recall"], item[1]["macro_f1"], -item[0]))
+        return best_thresh, best_m
+
+    best_thresh, best_m = min(all_scored, key=lambda item: (item[1]["fpr"], -item[1]["recall"], item[0]))
+    return best_thresh, best_m
 
 
 def _compute_metrics(labels: list[int], preds: list[int]) -> dict[str, float]:
@@ -250,6 +300,20 @@ def build_checkpoint_path(
     return ckpt_dir / f"{session_id}_p{phase}e{epoch}.pt"
 
 
+def _cast_state_dict(
+    state_dict: dict[str, torch.Tensor],
+    save_dtype: torch.dtype | None,
+) -> dict[str, torch.Tensor]:
+    """Move weights to CPU and cast floating-point tensors to save_dtype."""
+    out: dict[str, torch.Tensor] = {}
+    for k, v in state_dict.items():
+        tensor = v.detach().cpu()
+        if save_dtype is not None and tensor.is_floating_point():
+            tensor = tensor.to(dtype=save_dtype)
+        out[k] = tensor
+    return out
+
+
 def save_checkpoint(
     path: Path,
     backbone: MMBertBackbone,
@@ -260,8 +324,10 @@ def save_checkpoint(
     config: dict,
     session_id: str,
     timestamp: str,
+    save_dtype: torch.dtype | None = torch.bfloat16,
+    threshold: float = 0.5,
 ) -> None:
-    """Save backbone + Head 1 weights and session metadata to disk."""
+    """Save backbone + Head 1 weights (in save_dtype) and session metadata to disk."""
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
@@ -269,10 +335,12 @@ def save_checkpoint(
             "timestamp": timestamp,
             "phase": phase,
             "epoch": epoch,
+            "threshold": float(threshold),
+            "checkpoint_dtype": str(save_dtype) if save_dtype is not None else "float32",
             "val_metrics": val_metrics,
             "config": config,
-            "backbone_state_dict": backbone.state_dict(),
-            "injection_head_state_dict": injection_head.state_dict(),
+            "backbone_state_dict": _cast_state_dict(backbone.state_dict(), save_dtype),
+            "injection_head_state_dict": _cast_state_dict(injection_head.state_dict(), save_dtype),
         },
         path,
     )
@@ -383,12 +451,19 @@ def main() -> None:
     grad_accum_steps = int(train_cfg["grad_accum_steps"])
     max_grad_norm = float(train_cfg["max_grad_norm"])
 
+    target_max_val_fpr = float(train_cfg.get("target_max_val_fpr", 0.01))
+    calibration_target_fpr = float(train_cfg.get("calibration_target_fpr", 0.005))
+    save_dtype = resolve_dtype(train_cfg.get("checkpoint_dtype", "bfloat16"))
+
     session_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     session_id = build_session_id(model_cfg, train_cfg, session_ts)
     ckpt_dir = PROJECT_ROOT / train_cfg["checkpoint_dir"]
     best_ckpt_path: Path | None = None
-    best_val_macro_f1 = -1.0
-    print(f"[*] Training session: {session_id}")
+    best_score: tuple[int, float, float] | None = None
+    print(
+        f"[*] Training session: {session_id} | "
+        f"ckpt_dtype={save_dtype} | target_max_val_fpr={target_max_val_fpr:.3f}"
+    )
 
     # 4. Run Phase 1 (backbone frozen) -> Phase 2 (top-K layers unfrozen)
     phase_schedule = [
@@ -446,12 +521,13 @@ def main() -> None:
                 print(
                     f"Phase {phase} Epoch {epoch}/{num_epochs} | "
                     f"train_loss={train_loss:.4f} | val_loss={val_metrics['loss']:.4f} | "
-                    f"val_acc={val_metrics['accuracy']:.4f} | val_macro_f1={val_metrics['macro_f1']:.4f} | "
-                    f"val_benign_fpr={val_metrics['fpr']:.4f}"
+                    f"val_acc={val_metrics['accuracy']:.4f} | val_inj_r={val_metrics['recall']:.4f} | "
+                    f"val_macro_f1={val_metrics['macro_f1']:.4f} | val_benign_fpr={val_metrics['fpr']:.4f}"
                 )
 
-                if val_metrics["macro_f1"] > best_val_macro_f1:
-                    best_val_macro_f1 = val_metrics["macro_f1"]
+                score = checkpoint_score(val_metrics, target_max_val_fpr)
+                if best_score is None or score > best_score:
+                    best_score = score
                     new_ckpt_path = build_checkpoint_path(
                         ckpt_dir, session_id, phase, epoch, val_metrics
                     )
@@ -465,11 +541,17 @@ def main() -> None:
                         config=full_cfg,
                         session_id=session_id,
                         timestamp=session_ts,
+                        save_dtype=save_dtype,
                     )
                     if best_ckpt_path is not None and best_ckpt_path != new_ckpt_path and best_ckpt_path.exists():
                         best_ckpt_path.unlink()
                     best_ckpt_path = new_ckpt_path
-                    print(f"    [*] Saved new best checkpoint -> {best_ckpt_path.name} (macro_f1={best_val_macro_f1:.4f})")
+                    feasible_tag = "feasible" if score[0] == 1 else "min-fpr"
+                    print(
+                        f"    [*] Saved new best checkpoint ({feasible_tag}) -> {best_ckpt_path.name} "
+                        f"(fpr={val_metrics['fpr']:.4f}, recall={val_metrics['recall']:.4f}, "
+                        f"macro_f1={val_metrics['macro_f1']:.4f})"
+                    )
             else:
                 print(f"Phase {phase} Epoch {epoch}/{num_epochs} | train_loss={train_loss:.4f}")
                 new_ckpt_path = build_checkpoint_path(ckpt_dir, session_id, phase, epoch, {})
@@ -483,16 +565,20 @@ def main() -> None:
                     config=full_cfg,
                     session_id=session_id,
                     timestamp=session_ts,
+                    save_dtype=save_dtype,
                 )
                 if best_ckpt_path is not None and best_ckpt_path != new_ckpt_path and best_ckpt_path.exists():
                     best_ckpt_path.unlink()
                 best_ckpt_path = new_ckpt_path
 
-    # 5. Final held-out test evaluation using the best validation checkpoint
+    # 5. Reload best checkpoint in deployment dtype, calibrate threshold on val, and evaluate on test
     if best_ckpt_path is not None and best_ckpt_path.exists():
         checkpoint = torch.load(best_ckpt_path, map_location=device, weights_only=True)
         backbone.load_state_dict(checkpoint["backbone_state_dict"])
         injection_head.load_state_dict(checkpoint["injection_head_state_dict"])
+        if save_dtype is not None:
+            backbone.to(dtype=save_dtype)
+            injection_head.to(dtype=save_dtype)
         val_f1 = checkpoint["val_metrics"].get("macro_f1")
         f1_msg = f", val_macro_f1={val_f1:.4f}" if val_f1 is not None else ""
         print(
@@ -500,15 +586,59 @@ def main() -> None:
             f"(Phase {checkpoint['phase']} Epoch {checkpoint['epoch']}{f1_msg})"
         )
 
-    test_metrics = evaluate(
+    calibrated_threshold = 0.5
+    calibrated_val_metrics = None
+    if len(val_ds) > 0:
+        _, val_labels, val_probs = evaluate(
+            backbone=backbone,
+            injection_head=injection_head,
+            loader=val_loader,
+            criterion=criterion,
+            device=device,
+            amp_dtype=amp_dtype,
+            return_probs=True,
+        )
+        calibrated_threshold, calibrated_val_metrics = calibrate_threshold(
+            val_labels, val_probs, target_fpr=calibration_target_fpr
+        )
+        print(
+            f"[*] Val threshold calibration (target FPR <= {calibration_target_fpr:.3f}): "
+            f"threshold={calibrated_threshold:.3f} | val_fpr={calibrated_val_metrics['fpr']:.4f} | "
+            f"val_recall={calibrated_val_metrics['recall']:.4f} | val_macro_f1={calibrated_val_metrics['macro_f1']:.4f}"
+        )
+
+        # Persist the calibrated threshold back into the saved checkpoint
+        if best_ckpt_path is not None and best_ckpt_path.exists():
+            checkpoint["threshold"] = calibrated_threshold
+            checkpoint["calibrated_val_metrics"] = calibrated_val_metrics
+            torch.save(checkpoint, best_ckpt_path)
+
+    test_metrics_default = evaluate(
         backbone=backbone,
         injection_head=injection_head,
         loader=test_loader,
         criterion=criterion,
         device=device,
         amp_dtype=amp_dtype,
+        threshold=0.5,
     )
-    print_metrics_table("HELD-OUT TEST EVALUATION (test.parquet)", test_metrics)
+    print_metrics_table("HELD-OUT TEST EVALUATION (test.parquet @ threshold=0.50)", test_metrics_default)
+
+    test_metrics_calibrated = test_metrics_default
+    if calibrated_threshold != 0.5:
+        test_metrics_calibrated = evaluate(
+            backbone=backbone,
+            injection_head=injection_head,
+            loader=test_loader,
+            criterion=criterion,
+            device=device,
+            amp_dtype=amp_dtype,
+            threshold=calibrated_threshold,
+        )
+        print_metrics_table(
+            f"HELD-OUT TEST EVALUATION (test.parquet @ calibrated threshold={calibrated_threshold:.3f})",
+            test_metrics_calibrated,
+        )
 
     report_path = ckpt_dir / f"{session_id}_test_report.json"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
@@ -518,7 +648,11 @@ def main() -> None:
                 "session_id": session_id,
                 "timestamp": session_ts,
                 "checkpoint": best_ckpt_path.name if best_ckpt_path else None,
-                **test_metrics,
+                "checkpoint_dtype": str(save_dtype) if save_dtype is not None else "float32",
+                "calibrated_threshold": calibrated_threshold,
+                "calibrated_val_metrics": calibrated_val_metrics,
+                "test_at_0_50": test_metrics_default,
+                **test_metrics_calibrated,
             },
             f,
             indent=2,

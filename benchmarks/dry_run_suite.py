@@ -62,7 +62,7 @@ def apply_checkpoint(
     injection_head: InjectionHead,
     device: torch.device,
     amp_dtype: torch.dtype,
-) -> str:
+) -> tuple[str, float | None]:
     """Load trained weights from a checkpoint into the active backbone and head."""
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     target_dtype = amp_dtype if device.type == "cuda" else backbone.backbone.dtype
@@ -80,11 +80,14 @@ def apply_checkpoint(
     val_m = ckpt.get("val_metrics") or {}
     val_f1 = val_m.get("macro_f1")
     val_fpr = val_m.get("fpr")
+    ckpt_thresh = ckpt.get("threshold")
     meta = f"p{phase}e{epoch}"
     if val_f1 is not None:
         meta += f", val_f1={val_f1:.4f}, val_fpr={val_fpr:.4f}"
+    if ckpt_thresh is not None:
+        meta += f", thresh={ckpt_thresh:.3f}"
     print(f"[*] Loaded checkpoint: {ckpt_path.name} ({meta})")
-    return f"{ckpt_path.name} ({meta})"
+    return f"{ckpt_path.name} ({meta})", (float(ckpt_thresh) if ckpt_thresh is not None else None)
 
 
 def warmup_models(
@@ -281,7 +284,12 @@ def _print_help() -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="GlaDos dry-run & checkpoint benchmark suite.")
     parser.add_argument("--checkpoint", type=Path, default=None, help="Path to a .pt checkpoint")
-    parser.add_argument("--threshold", type=float, default=0.5, help="Injection probability threshold")
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=None,
+        help="Override Injection probability threshold (defaults to checkpoint threshold or 0.50)",
+    )
     parser.add_argument("--suite", action="store_true", help="Run curated dry-run suite and exit")
     parser.add_argument("--compare", action="store_true", help="Compare base + all checkpoints on suite and exit")
     return parser.parse_args()
@@ -304,20 +312,24 @@ def main() -> None:
     backbone, injection_head, active_label = load_base_models(device, amp_dtype)
     tokenizer = AutoTokenizer.from_pretrained(backbone.model_name)
 
+    threshold_pinned = args.threshold is not None
+    threshold = 0.5 if args.threshold is None else args.threshold
+
     if args.checkpoint is not None:
         ckpt_path = args.checkpoint if args.checkpoint.is_absolute() else PROJECT_ROOT / args.checkpoint
-        active_label = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
+        active_label, ckpt_thresh = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
+        if not threshold_pinned and ckpt_thresh is not None:
+            threshold = ckpt_thresh
 
     warmup_models(tokenizer, backbone, injection_head, device, amp_dtype)
     print(f"[*] Stack ready in {time.perf_counter() - t_load:.2f}s (active: {active_label})")
 
-    threshold = args.threshold
-
     if args.compare:
         run_curated_suite(normalizer, tokenizer, backbone, injection_head, device, amp_dtype, threshold, "base (untrained head)")
         for ckpt_path in discover_checkpoints():
-            lbl = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
-            run_curated_suite(normalizer, tokenizer, backbone, injection_head, device, amp_dtype, threshold, lbl)
+            lbl, ckpt_thresh = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
+            use_thresh = threshold if threshold_pinned or ckpt_thresh is None else ckpt_thresh
+            run_curated_suite(normalizer, tokenizer, backbone, injection_head, device, amp_dtype, use_thresh, lbl)
         return
 
     if args.suite:
@@ -357,7 +369,9 @@ def main() -> None:
                 torch.cuda.empty_cache()
             backbone, injection_head, active_label = load_base_models(device, amp_dtype)
             warmup_models(tokenizer, backbone, injection_head, device, amp_dtype)
-            print(f"[*] Reset to {active_label}")
+            if not threshold_pinned:
+                threshold = 0.5
+            print(f"[*] Reset to {active_label} (threshold={threshold:.2f})")
             continue
         if cmd == "/load":
             if len(cmd_parts) < 2:
@@ -373,7 +387,9 @@ def main() -> None:
             if not ckpt_path.exists():
                 print(f"[!] Checkpoint not found: {ckpt_path}")
                 continue
-            active_label = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
+            active_label, ckpt_thresh = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
+            if not threshold_pinned and ckpt_thresh is not None:
+                threshold = ckpt_thresh
             continue
         if cmd == "/threshold":
             if len(cmd_parts) < 2:
@@ -381,6 +397,7 @@ def main() -> None:
                 continue
             try:
                 threshold = float(cmd_parts[1])
+                threshold_pinned = True
                 print(f"[*] Threshold updated to {threshold:.2f}")
             except ValueError:
                 print("[!] Usage: /threshold <float> (e.g., /threshold 0.85)")
@@ -396,8 +413,9 @@ def main() -> None:
             warmup_models(tokenizer, backbone, injection_head, device, amp_dtype)
             run_curated_suite(normalizer, tokenizer, backbone, injection_head, device, amp_dtype, threshold, active_label)
             for ckpt_path in discover_checkpoints():
-                active_label = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
-                run_curated_suite(normalizer, tokenizer, backbone, injection_head, device, amp_dtype, threshold, active_label)
+                active_label, ckpt_thresh = apply_checkpoint(ckpt_path, backbone, injection_head, device, amp_dtype)
+                use_thresh = threshold if threshold_pinned or ckpt_thresh is None else ckpt_thresh
+                run_curated_suite(normalizer, tokenizer, backbone, injection_head, device, amp_dtype, use_thresh, active_label)
             continue
         if cmd == "/buffer":
             mode = "buffer"
