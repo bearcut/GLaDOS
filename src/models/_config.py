@@ -18,12 +18,16 @@ _DTYPE_MAP: dict[str, torch.dtype] = {
 }
 
 
-def load_model_config(config_path: str | Path | None = None) -> dict[str, Any]:
-    """Load the `model` section from the project YAML config."""
+def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
+    """Load the full project YAML configuration."""
     path = DEFAULT_CONFIG_PATH if config_path is None else Path(config_path)
     with open(path, "r", encoding="utf-8") as file:
-        config = yaml.safe_load(file)
-    return config["model"]
+        return yaml.safe_load(file)
+
+
+def load_model_config(config_path: str | Path | None = None) -> dict[str, Any]:
+    """Load the `model` section from the project YAML config."""
+    return load_config(config_path)["model"]
 
 
 def resolve_dtype(dtype: str | torch.dtype | None) -> torch.dtype | None:

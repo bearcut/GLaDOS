@@ -16,3 +16,7 @@ wheels/
 # Added by cargo
 
 **/target/
+
+# Model checkpoints & training outputs
+checkpoints/
+runs/

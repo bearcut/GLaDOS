@@ -25,3 +25,35 @@ preprocessor:
     - "[RAW]"
     - "[DECODED]"
     - "[ENDDECODED]"
+
+# 3. Training Settings
+training:
+  seed: 42
+  val_split: 0.1                     # Stratified validation split carved from train.parquet
+  max_length: 512                    # Max token length per prompt
+  batch_size: 32                     # Micro-batch size
+  grad_accum_steps: 1                # Increase if VRAM is tight
+  num_workers: 2                     # DataLoader workers
+  max_grad_norm: 1.0                 # Gradient clipping norm
+  normalize_prompts: true            # Run PreTokenizerNormalizer before tokenization
+  wrap_user_role: true               # Prefix prompts with [USER] to match proxy inference
+
+  # Two-Phase Fine-Tuning Schedule
+  phase1_epochs: 3                   # Backbone frozen (head warmup)
+  phase1_lr: 3.0e-4
+  phase2_epochs: 4                   # Top K backbone layers + final_norm unfrozen
+  phase2_backbone_lr: 2.0e-5
+  phase2_head_lr: 1.0e-4
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+
+  # Masked Multi-Task Loss Weights (ready for multi-head training)
+  loss_weights:
+    injection: 1.0
+    routing: 0.6
+    pii: 1.0
+
+  # Paths (relative to project root)
+  train_parquet: "src/training/security/train.parquet"
+  test_parquet: "src/training/security/test.parquet"
+  checkpoint_dir: "checkpoints/head1_injection"
