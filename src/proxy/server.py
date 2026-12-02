@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 import uvicorn
 
-from models.multihead_mmbert import MultiHeadMMBertGateway
+from models.multihead_mmbert import MMBertBackbone
 from preprocessor.normalizer import PreTokenizerNormalizer
 from proxy.ring_buffer import OutputRingBuffer
 

@@ -1,5 +1,5 @@
-"""Baseline / control wrapper for benchmarking against MultiHeadMMBertGateway."""
+"""Baseline / control wrapper for benchmarking against MMBertBackbone."""
 
-from models.multihead_mmbert import MultiHeadMMBertGateway
+from models.multihead_mmbert import MMBertBackbone
 
-__all__ = ["MultiHeadMMBertGateway"]
+__all__ = ["MMBertBackbone"]
