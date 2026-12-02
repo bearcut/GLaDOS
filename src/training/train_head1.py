@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import random
+from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
@@ -223,6 +224,32 @@ def print_metrics_table(title: str, metrics: dict) -> None:
         )
 
 
+def build_session_id(model_cfg: dict, train_cfg: dict, timestamp: str) -> str:
+    """Build a readable training session identifier for checkpoint/report filenames."""
+    model_short = str(model_cfg["name"]).split("/")[-1]
+    weights = "-".join(str(w) for w in train_cfg["injection_class_weights"])
+    ls = train_cfg["label_smoothing"]
+    bs = int(train_cfg["batch_size"]) * int(train_cfg["grad_accum_steps"])
+    p1 = int(train_cfg["phase1_epochs"])
+    p2 = int(train_cfg["phase2_epochs"])
+    return f"head1_{model_short}_{timestamp}_cw{weights}_ls{ls}_bs{bs}_p1e{p1}-p2e{p2}"
+
+
+def build_checkpoint_path(
+    ckpt_dir: Path,
+    session_id: str,
+    phase: int,
+    epoch: int,
+    val_metrics: dict,
+) -> Path:
+    """Format a checkpoint filename containing session details, epoch, and validation metrics."""
+    if val_metrics:
+        f1 = val_metrics["macro_f1"]
+        fpr = val_metrics["fpr"]
+        return ckpt_dir / f"{session_id}_p{phase}e{epoch}_f1-{f1:.4f}_fpr-{fpr:.4f}.pt"
+    return ckpt_dir / f"{session_id}_p{phase}e{epoch}.pt"
+
+
 def save_checkpoint(
     path: Path,
     backbone: MMBertBackbone,
@@ -231,11 +258,15 @@ def save_checkpoint(
     epoch: int,
     val_metrics: dict,
     config: dict,
+    session_id: str,
+    timestamp: str,
 ) -> None:
-    """Save backbone + Head 1 weights and metadata to disk."""
+    """Save backbone + Head 1 weights and session metadata to disk."""
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
+            "session_id": session_id,
+            "timestamp": timestamp,
             "phase": phase,
             "epoch": epoch,
             "val_metrics": val_metrics,
@@ -352,9 +383,12 @@ def main() -> None:
     grad_accum_steps = int(train_cfg["grad_accum_steps"])
     max_grad_norm = float(train_cfg["max_grad_norm"])
 
+    session_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    session_id = build_session_id(model_cfg, train_cfg, session_ts)
     ckpt_dir = PROJECT_ROOT / train_cfg["checkpoint_dir"]
-    best_ckpt_path = ckpt_dir / "best.pt"
+    best_ckpt_path: Path | None = None
     best_val_macro_f1 = -1.0
+    print(f"[*] Training session: {session_id}")
 
     # 4. Run Phase 1 (backbone frozen) -> Phase 2 (top-K layers unfrozen)
     phase_schedule = [
@@ -418,38 +452,52 @@ def main() -> None:
 
                 if val_metrics["macro_f1"] > best_val_macro_f1:
                     best_val_macro_f1 = val_metrics["macro_f1"]
+                    new_ckpt_path = build_checkpoint_path(
+                        ckpt_dir, session_id, phase, epoch, val_metrics
+                    )
                     save_checkpoint(
-                        path=best_ckpt_path,
+                        path=new_ckpt_path,
                         backbone=backbone,
                         injection_head=injection_head,
                         phase=phase,
                         epoch=epoch,
                         val_metrics=val_metrics,
                         config=full_cfg,
+                        session_id=session_id,
+                        timestamp=session_ts,
                     )
-                    print(f"    [*] Saved new best checkpoint -> {best_ckpt_path} (macro_f1={best_val_macro_f1:.4f})")
+                    if best_ckpt_path is not None and best_ckpt_path != new_ckpt_path and best_ckpt_path.exists():
+                        best_ckpt_path.unlink()
+                    best_ckpt_path = new_ckpt_path
+                    print(f"    [*] Saved new best checkpoint -> {best_ckpt_path.name} (macro_f1={best_val_macro_f1:.4f})")
             else:
                 print(f"Phase {phase} Epoch {epoch}/{num_epochs} | train_loss={train_loss:.4f}")
+                new_ckpt_path = build_checkpoint_path(ckpt_dir, session_id, phase, epoch, {})
                 save_checkpoint(
-                    path=best_ckpt_path,
+                    path=new_ckpt_path,
                     backbone=backbone,
                     injection_head=injection_head,
                     phase=phase,
                     epoch=epoch,
                     val_metrics={},
                     config=full_cfg,
+                    session_id=session_id,
+                    timestamp=session_ts,
                 )
+                if best_ckpt_path is not None and best_ckpt_path != new_ckpt_path and best_ckpt_path.exists():
+                    best_ckpt_path.unlink()
+                best_ckpt_path = new_ckpt_path
 
     # 5. Final held-out test evaluation using the best validation checkpoint
-    if best_ckpt_path.exists():
+    if best_ckpt_path is not None and best_ckpt_path.exists():
         checkpoint = torch.load(best_ckpt_path, map_location=device, weights_only=True)
         backbone.load_state_dict(checkpoint["backbone_state_dict"])
         injection_head.load_state_dict(checkpoint["injection_head_state_dict"])
         val_f1 = checkpoint["val_metrics"].get("macro_f1")
         f1_msg = f", val_macro_f1={val_f1:.4f}" if val_f1 is not None else ""
         print(
-            f"\n[*] Loaded best checkpoint (Phase {checkpoint['phase']} "
-            f"Epoch {checkpoint['epoch']}{f1_msg})"
+            f"\n[*] Loaded best checkpoint: {best_ckpt_path.name} "
+            f"(Phase {checkpoint['phase']} Epoch {checkpoint['epoch']}{f1_msg})"
         )
 
     test_metrics = evaluate(
@@ -462,10 +510,19 @@ def main() -> None:
     )
     print_metrics_table("HELD-OUT TEST EVALUATION (test.parquet)", test_metrics)
 
-    report_path = ckpt_dir / "test_report.json"
+    report_path = ckpt_dir / f"{session_id}_test_report.json"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     with open(report_path, "w", encoding="utf-8") as f:
-        json.dump(test_metrics, f, indent=2)
+        json.dump(
+            {
+                "session_id": session_id,
+                "timestamp": session_ts,
+                "checkpoint": best_ckpt_path.name if best_ckpt_path else None,
+                **test_metrics,
+            },
+            f,
+            indent=2,
+        )
     print(f"\n[*] Saved test evaluation report -> {report_path}")
 
 
