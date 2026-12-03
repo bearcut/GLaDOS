@@ -39,9 +39,9 @@ training:
   wrap_user_role: true               # Prefix prompts with [USER] to match proxy inference
 
   # Two-Phase Fine-Tuning Schedule (low epochs for high-variety ~28K corpus)
-  phase1_epochs: 2                   # Backbone frozen (head warmup)
+  phase1_epochs: 3                   # Backbone frozen (head warmup)
   phase1_lr: 3.0e-4
-  phase2_epochs: 3                  # Top K backbone layers + final_norm unfrozen
+  phase2_epochs: 4                  # Top K backbone layers + final_norm unfrozen
   phase2_backbone_lr: 2.0e-5
   phase2_head_lr: 1.0e-4
   weight_decay: 0.01
@@ -55,7 +55,7 @@ training:
 
   # Asymmetric Cross-Entropy & Label Smoothing for Head 1 (< 0.5% Benign FPR target)
   # [Benign, Unsafe]: 40% Benign / 60% Unsafe corpus -> weighting Benign at 1.6 counteracts prior.
-  security_class_weights: [1.6, 1.0]
+  security_class_weights: [1.75, 1.0]
   label_smoothing: 0.01
 
   # FPR-Constrained Checkpoint Selection, Threshold Calibration & Storage
