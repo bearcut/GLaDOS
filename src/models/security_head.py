@@ -1,4 +1,4 @@
-"""Head 1: Prompt injection & jailbreak classification head."""
+"""Head 1: Text security classification head (prompt injection & direct illicit prompts)."""
 
 from pathlib import Path
 
@@ -8,8 +8,8 @@ from torch import nn
 from models._config import load_model_config, resolve_dtype
 
 
-class InjectionHead(nn.Module):
-    """Binary classification head ([Benign, Injection]) over the [CLS] representation."""
+class SecurityHead(nn.Module):
+    """Binary classification head ([Benign, Unsafe]) over the [CLS] representation."""
 
     def __init__(
         self,
@@ -26,12 +26,12 @@ class InjectionHead(nn.Module):
 
         resolved_hidden = model_cfg["hidden_size"] if hidden_size is None else hidden_size
         resolved_bottleneck = (
-            heads_cfg["injection_bottleneck_size"]
+            heads_cfg["security_bottleneck_size"]
             if bottleneck_size is None
             else bottleneck_size
         )
         resolved_classes = (
-            heads_cfg["num_injection_classes"] if num_classes is None else num_classes
+            heads_cfg["num_security_classes"] if num_classes is None else num_classes
         )
         resolved_dropout = model_cfg["dropout"] if dropout is None else dropout
         resolved_dtype = resolve_dtype(dtype)
@@ -48,7 +48,7 @@ class InjectionHead(nn.Module):
 
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
         """
-        Compute binary [Benign, Injection] logits from [CLS] embeddings.
+        Compute binary [Benign, Unsafe] logits from [CLS] embeddings.
 
         Accepts either full sequence hidden states [Batch, Seq_Len, Hidden]
         (slices [:, 0, :]) or pre-pooled [CLS] vectors [Batch, Hidden].

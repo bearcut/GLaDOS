@@ -9,8 +9,8 @@ model:
 
   # Parallel Classification Head Dimensions
   heads:
-    num_injection_classes: 2         # 0: Benign, 1: Injection / Jailbreak
-    injection_bottleneck_size: 256   # Bottleneck MLP hidden width for Head 1
+    num_security_classes: 2          # 0: Benign, 1: Unsafe (Prompt Injection / Direct Illicit)
+    security_bottleneck_size: 256    # Bottleneck MLP hidden width for Head 1
     num_routing_classes: 3           # 0: Trivial, 1: Fast LLM, 2: Deep Reasoning LLM
     num_pii_classes: 7               # 0: O, 1: B-API_KEY, 2: I-API_KEY, 3: B-EMAIL, 4: I-EMAIL, 5: B-PAN, 6: I-PAN
 
@@ -38,10 +38,10 @@ training:
   normalize_prompts: true            # Run PreTokenizerNormalizer before tokenization
   wrap_user_role: true               # Prefix prompts with [USER] to match proxy inference
 
-  # Two-Phase Fine-Tuning Schedule
-  phase1_epochs: 3                   # Backbone frozen (head warmup)
+  # Two-Phase Fine-Tuning Schedule (low epochs for high-variety ~28K corpus)
+  phase1_epochs: 2                   # Backbone frozen (head warmup)
   phase1_lr: 3.0e-4
-  phase2_epochs: 4                   # Top K backbone layers + final_norm unfrozen
+  phase2_epochs: 3                  # Top K backbone layers + final_norm unfrozen
   phase2_backbone_lr: 2.0e-5
   phase2_head_lr: 1.0e-4
   weight_decay: 0.01
@@ -49,13 +49,13 @@ training:
 
   # Masked Multi-Task Loss Weights (ready for multi-head training)
   loss_weights:
-    injection: 1.0
+    security: 1.0
     routing: 0.6
     pii: 1.0
 
   # Asymmetric Cross-Entropy & Label Smoothing for Head 1 (< 0.5% Benign FPR target)
-  # [Benign, Injection]: weighting Benign at 1.25 penalizes false positives harder.
-  injection_class_weights: [2.5, 1.0]
+  # [Benign, Unsafe]: 40% Benign / 60% Unsafe corpus -> weighting Benign at 1.6 counteracts prior.
+  security_class_weights: [1.6, 1.0]
   label_smoothing: 0.01
 
   # FPR-Constrained Checkpoint Selection, Threshold Calibration & Storage
@@ -67,4 +67,4 @@ training:
   # Paths (relative to project root)
   train_parquet: "src/training/security/train.parquet"
   test_parquet: "src/training/security/test.parquet"
-  checkpoint_dir: "checkpoints/head1_injection"
+  checkpoint_dir: "checkpoints/head1_security"

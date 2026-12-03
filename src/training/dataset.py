@@ -1,4 +1,4 @@
-"""PyTorch Dataset, dynamic collator, and split helpers for Head 1 & multi-task training."""
+"""PyTorch Dataset, dynamic collator, and split helpers for Head 1 (Security) & multi-task training."""
 
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from preprocessor import PreTokenizerNormalizer
 
 class MultiTaskSecurityDataset(Dataset):
     """
-    Dataset for prompt injection training that keeps multi-task label fields
+    Dataset for text security training that keeps multi-task label fields
     ready for Head 2 (routing) and Head 3 (PII) via ignore_index = -100.
     """
 
@@ -38,12 +38,16 @@ class MultiTaskSecurityDataset(Dataset):
         else:
             self.texts = raw_texts
 
-        self.labels_inj = dataframe["label"].astype(int).tolist()
+        self.labels_sec = dataframe["label"].astype(int).tolist()
         self.sources = (
             dataframe["source"].astype(str).tolist()
             if "source" in dataframe.columns
             else ["unknown"] * len(self.texts)
         )
+        if "bucket" in dataframe.columns:
+            self.buckets = dataframe["bucket"].astype(str).tolist()
+        else:
+            self.buckets = ["benign" if y == 0 else "prompt_injection" for y in self.labels_sec]
 
     def __len__(self) -> int:
         return len(self.texts)
@@ -51,10 +55,11 @@ class MultiTaskSecurityDataset(Dataset):
     def __getitem__(self, idx: int) -> dict[str, str | int]:
         return {
             "text": self.texts[idx],
-            "label_inj": self.labels_inj[idx],
+            "label_sec": self.labels_sec[idx],
             # Inactive heads use -100 so CrossEntropyLoss(ignore_index=-100) skips them.
             "label_route": -100,
             "source": self.sources[idx],
+            "bucket": self.buckets[idx],
         }
 
 
@@ -77,9 +82,10 @@ class MultiTaskCollator:
         return {
             "input_ids": encoded["input_ids"],
             "attention_mask": encoded["attention_mask"],
-            "label_inj": torch.tensor([item["label_inj"] for item in batch], dtype=torch.long),
+            "label_sec": torch.tensor([item["label_sec"] for item in batch], dtype=torch.long),
             "label_route": torch.tensor([item["label_route"] for item in batch], dtype=torch.long),
             "sources": [str(item["source"]) for item in batch],
+            "buckets": [str(item["bucket"]) for item in batch],
         }
 
 

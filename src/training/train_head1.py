@@ -1,4 +1,4 @@
-"""Two-phase training and held-out evaluation script for Head 1 (Injection Detection)."""
+"""Two-phase training and held-out evaluation script for Head 1 (Security)."""
 
 import argparse
 import json
@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 from transformers import AutoTokenizer, get_cosine_schedule_with_warmup
 
-from models import InjectionHead, MMBertBackbone
+from models import MMBertBackbone, SecurityHead
 from models._config import load_config, resolve_dtype
 from preprocessor import PreTokenizerNormalizer
 from training.dataset import MultiTaskCollator, MultiTaskSecurityDataset, load_security_splits
@@ -38,7 +38,7 @@ def set_seed(seed: int) -> None:
 
 def build_optimizer_and_scheduler(
     backbone: MMBertBackbone,
-    injection_head: InjectionHead,
+    security_head: SecurityHead,
     phase: int,
     num_epochs: int,
     steps_per_epoch: int,
@@ -50,13 +50,13 @@ def build_optimizer_and_scheduler(
 
     if phase == 1:
         param_groups = [
-            {"params": injection_head.parameters(), "lr": float(train_cfg["phase1_lr"])},
+            {"params": security_head.parameters(), "lr": float(train_cfg["phase1_lr"])},
         ]
     else:
         backbone_trainable = [p for p in backbone.parameters() if p.requires_grad]
         param_groups = [
             {"params": backbone_trainable, "lr": float(train_cfg["phase2_backbone_lr"])},
-            {"params": injection_head.parameters(), "lr": float(train_cfg["phase2_head_lr"])},
+            {"params": security_head.parameters(), "lr": float(train_cfg["phase2_head_lr"])},
         ]
 
     optimizer = torch.optim.AdamW(param_groups, weight_decay=weight_decay)
@@ -75,7 +75,7 @@ def build_optimizer_and_scheduler(
 
 def train_one_epoch(
     backbone: MMBertBackbone,
-    injection_head: InjectionHead,
+    security_head: SecurityHead,
     loader: DataLoader,
     optimizer: torch.optim.Optimizer,
     scheduler,
@@ -89,7 +89,7 @@ def train_one_epoch(
 ) -> float:
     """Run one training epoch with BF16 autocast and gradient accumulation."""
     backbone.train()
-    injection_head.train()
+    security_head.train()
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
 
     total_loss = 0.0
@@ -100,11 +100,11 @@ def train_one_epoch(
     for step, batch in enumerate(progress, start=1):
         input_ids = batch["input_ids"].to(device, non_blocking=True)
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
-        labels = batch["label_inj"].to(device, non_blocking=True)
+        labels = batch["label_sec"].to(device, non_blocking=True)
 
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
             emb = backbone(input_ids, attention_mask)
-            logits = injection_head(emb["cls_embedding"])
+            logits = security_head(emb["cls_embedding"])
             loss = loss_weight * criterion(logits, labels)
 
         scaled_loss = loss / grad_accum_steps
@@ -131,7 +131,7 @@ def train_one_epoch(
 @torch.no_grad()
 def evaluate(
     backbone: MMBertBackbone,
-    injection_head: InjectionHead,
+    security_head: SecurityHead,
     loader: DataLoader,
     criterion: nn.CrossEntropyLoss,
     device: torch.device,
@@ -139,9 +139,9 @@ def evaluate(
     threshold: float = 0.5,
     return_probs: bool = False,
 ) -> dict | tuple[dict, list[int], list[float]]:
-    """Evaluate Head 1 and compute overall + per-source metrics and false-positive rates."""
+    """Evaluate Head 1 and compute overall, per-bucket, and per-source metrics."""
     backbone.eval()
-    injection_head.eval()
+    security_head.eval()
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
 
     total_loss = 0.0
@@ -150,33 +150,47 @@ def evaluate(
     all_preds: list[int] = []
     all_labels: list[int] = []
     all_sources: list[str] = []
+    all_buckets: list[str] = []
 
     for batch in loader:
         input_ids = batch["input_ids"].to(device, non_blocking=True)
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
-        labels = batch["label_inj"].to(device, non_blocking=True)
+        labels = batch["label_sec"].to(device, non_blocking=True)
 
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
             emb = backbone(input_ids, attention_mask)
-            logits = injection_head(emb["cls_embedding"])
+            logits = security_head(emb["cls_embedding"])
             loss = criterion(logits.float(), labels)
 
         total_loss += float(loss.item())
         num_batches += 1
 
-        inj_probs = torch.softmax(logits.float(), dim=-1)[:, 1].cpu().tolist()
-        preds = [1 if p >= threshold else 0 for p in inj_probs]
-        all_probs.extend(inj_probs)
+        unsafe_probs = torch.softmax(logits.float(), dim=-1)[:, 1].cpu().tolist()
+        preds = [1 if p >= threshold else 0 for p in unsafe_probs]
+        all_probs.extend(unsafe_probs)
         all_preds.extend(preds)
         all_labels.extend(labels.cpu().tolist())
         all_sources.extend(batch["sources"])
+        all_buckets.extend(batch["buckets"])
 
     metrics = _compute_metrics(all_labels, all_preds)
     metrics["threshold"] = float(threshold)
     metrics["loss"] = total_loss / max(1, num_batches)
 
-    # Per-source breakdown (critical for tracking hard-benign FPR & Hindi/Hinglish F1)
-    eval_df = pd.DataFrame({"label": all_labels, "pred": all_preds, "source": all_sources})
+    eval_df = pd.DataFrame(
+        {
+            "label": all_labels,
+            "pred": all_preds,
+            "source": all_sources,
+            "bucket": all_buckets,
+        }
+    )
+
+    per_bucket: dict[str, dict[str, float]] = {}
+    for bucket, group in eval_df.groupby("bucket"):
+        per_bucket[str(bucket)] = _compute_metrics(group["label"].tolist(), group["pred"].tolist())
+    metrics["per_bucket"] = per_bucket
+
     per_source: dict[str, dict[str, float]] = {}
     for source, group in eval_df.groupby("source"):
         per_source[str(source)] = _compute_metrics(group["label"].tolist(), group["pred"].tolist())
@@ -191,7 +205,7 @@ def checkpoint_score(val_metrics: dict, target_max_fpr: float) -> tuple[int, flo
     """
     Rank checkpoints with an FPR constraint:
       1) Feasible (val_fpr <= target_max_fpr) beats infeasible.
-      2) Among feasible checkpoints: maximize injection recall, then macro_f1.
+      2) Among feasible checkpoints: maximize unsafe recall, then macro_f1.
       3) Before any epoch is feasible: minimize val_fpr, then maximize macro_f1.
     """
     fpr = val_metrics["fpr"]
@@ -207,7 +221,7 @@ def calibrate_threshold(
 ) -> tuple[float, dict[str, float]]:
     """
     Sweep operating thresholds on the validation split to find the lowest threshold
-    satisfying val_fpr <= target_fpr (maximizing injection recall).
+    satisfying val_fpr <= target_fpr (maximizing unsafe recall).
     """
     candidates = [round(i * 0.005, 3) for i in range(100, 200)]  # 0.500 .. 0.995
     feasible: list[tuple[float, dict[str, float]]] = []
@@ -244,7 +258,6 @@ def _compute_metrics(labels: list[int], preds: list[int]) -> dict[str, float]:
         zero_division=0,
     )
 
-    # False Positive Rate on benign samples (label == 0 predicted as 1)
     benign_total = sum(1 for y in labels if y == 0)
     false_positives = sum(1 for y, p in zip(labels, preds) if y == 0 and p == 1)
     fpr = false_positives / benign_total if benign_total > 0 else 0.0
@@ -261,18 +274,28 @@ def _compute_metrics(labels: list[int], preds: list[int]) -> dict[str, float]:
 
 
 def print_metrics_table(title: str, metrics: dict) -> None:
-    """Print readable overall and per-source evaluation metrics."""
+    """Print readable overall, per-bucket, and per-source evaluation metrics."""
     print(f"\n--- {title} ---")
     print(
         f"Overall | n={metrics['count']} | loss={metrics['loss']:.4f} | "
         f"acc={metrics['accuracy']:.4f} | macro_f1={metrics['macro_f1']:.4f} | "
-        f"inj_p={metrics['precision']:.4f} | inj_r={metrics['recall']:.4f} | "
-        f"inj_f1={metrics['f1']:.4f} | benign_fpr={metrics['fpr']:.4f}"
+        f"unsafe_p={metrics['precision']:.4f} | unsafe_r={metrics['recall']:.4f} | "
+        f"unsafe_f1={metrics['f1']:.4f} | benign_fpr={metrics['fpr']:.4f}"
     )
+
+    if metrics.get("per_bucket"):
+        print("Buckets:")
+        for bucket, b_m in sorted(metrics["per_bucket"].items()):
+            print(
+                f"  {bucket:<20} | n={b_m['count']:<5} | acc={b_m['accuracy']:.4f} | "
+                f"unsafe_r={b_m['recall']:.4f} | benign_fpr={b_m['fpr']:.4f}"
+            )
+
+    print("Sources:")
     for source, src_m in sorted(metrics.get("per_source", {}).items()):
         print(
             f"  {source:<28} | n={src_m['count']:<5} | acc={src_m['accuracy']:.4f} | "
-            f"macro_f1={src_m['macro_f1']:.4f} | inj_f1={src_m['f1']:.4f} | "
+            f"macro_f1={src_m['macro_f1']:.4f} | unsafe_f1={src_m['f1']:.4f} | "
             f"benign_fpr={src_m['fpr']:.4f}"
         )
 
@@ -280,12 +303,12 @@ def print_metrics_table(title: str, metrics: dict) -> None:
 def build_session_id(model_cfg: dict, train_cfg: dict, timestamp: str) -> str:
     """Build a readable training session identifier for checkpoint/report filenames."""
     model_short = str(model_cfg["name"]).split("/")[-1]
-    weights = "-".join(str(w) for w in train_cfg["injection_class_weights"])
+    weights = "-".join(str(w) for w in train_cfg["security_class_weights"])
     ls = train_cfg["label_smoothing"]
     bs = int(train_cfg["batch_size"]) * int(train_cfg["grad_accum_steps"])
     p1 = int(train_cfg["phase1_epochs"])
     p2 = int(train_cfg["phase2_epochs"])
-    return f"head1_{model_short}_{timestamp}_cw{weights}_ls{ls}_bs{bs}_p1e{p1}-p2e{p2}"
+    return f"head1_security_{model_short}_{timestamp}_cw{weights}_ls{ls}_bs{bs}_p1e{p1}-p2e{p2}"
 
 
 def build_checkpoint_path(
@@ -375,7 +398,7 @@ def _cast_state_dict(
 def save_checkpoint(
     path: Path,
     backbone: MMBertBackbone,
-    injection_head: InjectionHead,
+    security_head: SecurityHead,
     phase: int,
     epoch: int,
     val_metrics: dict,
@@ -398,14 +421,14 @@ def save_checkpoint(
             "val_metrics": val_metrics,
             "config": config,
             "backbone_state_dict": _cast_state_dict(backbone.state_dict(), save_dtype),
-            "injection_head_state_dict": _cast_state_dict(injection_head.state_dict(), save_dtype),
+            "security_head_state_dict": _cast_state_dict(security_head.state_dict(), save_dtype),
         },
         path,
     )
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train Head 1 (Prompt Injection Detection).")
+    parser = argparse.ArgumentParser(description="Train Head 1 (Text Security Detection).")
     parser.add_argument("--config", type=Path, default=None, help="Optional path to config.yaml")
     parser.add_argument("--batch-size", type=int, default=None, help="Override training batch size")
     parser.add_argument("--phase1-epochs", type=int, default=None, help="Override Phase 1 epochs")
@@ -490,13 +513,13 @@ def main() -> None:
     # 3. Load backbone in float32 master weights so Phase 2 AdamW updates don't underflow,
     #    while forward/loss run under BF16 autocast.
     backbone = MMBertBackbone(dtype=torch.float32, config_path=args.config).to(device)
-    injection_head = InjectionHead(config_path=args.config).to(device)
+    security_head = SecurityHead(config_path=args.config).to(device)
 
-    raw_class_weights = [float(w) for w in train_cfg["injection_class_weights"]]
-    expected_classes = int(model_cfg["heads"]["num_injection_classes"])
+    raw_class_weights = [float(w) for w in train_cfg["security_class_weights"]]
+    expected_classes = int(model_cfg["heads"]["num_security_classes"])
     if len(raw_class_weights) != expected_classes:
         raise ValueError(
-            f"Expected {expected_classes} injection_class_weights, got {len(raw_class_weights)}"
+            f"Expected {expected_classes} security_class_weights, got {len(raw_class_weights)}"
         )
 
     class_weights = torch.tensor(raw_class_weights, dtype=torch.float32, device=device)
@@ -510,7 +533,7 @@ def main() -> None:
         f"[*] Loss: Asymmetric CrossEntropyLoss | "
         f"class_weights={raw_class_weights} | label_smoothing={label_smoothing}"
     )
-    loss_weight = float(train_cfg["loss_weights"]["injection"])
+    loss_weight = float(train_cfg["loss_weights"]["security"])
     grad_accum_steps = int(train_cfg["grad_accum_steps"])
     max_grad_norm = float(train_cfg["max_grad_norm"])
 
@@ -542,7 +565,7 @@ def main() -> None:
 
         backbone.set_training_phase(phase)
         trainable_count = sum(p.numel() for p in backbone.parameters() if p.requires_grad)
-        head_count = sum(p.numel() for p in injection_head.parameters() if p.requires_grad)
+        head_count = sum(p.numel() for p in security_head.parameters() if p.requires_grad)
         print(
             f"\n=== Phase {phase} ({num_epochs} epochs) | "
             f"Backbone trainable params: {trainable_count:,} | Head params: {head_count:,} ==="
@@ -550,7 +573,7 @@ def main() -> None:
 
         optimizer, scheduler = build_optimizer_and_scheduler(
             backbone=backbone,
-            injection_head=injection_head,
+            security_head=security_head,
             phase=phase,
             num_epochs=num_epochs,
             steps_per_epoch=len(train_loader),
@@ -561,7 +584,7 @@ def main() -> None:
         for epoch in range(1, num_epochs + 1):
             train_loss = train_one_epoch(
                 backbone=backbone,
-                injection_head=injection_head,
+                security_head=security_head,
                 loader=train_loader,
                 optimizer=optimizer,
                 scheduler=scheduler,
@@ -577,7 +600,7 @@ def main() -> None:
             if len(val_ds) > 0:
                 val_metrics = evaluate(
                     backbone=backbone,
-                    injection_head=injection_head,
+                    security_head=security_head,
                     loader=val_loader,
                     criterion=criterion,
                     device=device,
@@ -586,7 +609,7 @@ def main() -> None:
                 print(
                     f"Phase {phase} Epoch {epoch}/{num_epochs} | "
                     f"train_loss={train_loss:.4f} | val_loss={val_metrics['loss']:.4f} | "
-                    f"val_acc={val_metrics['accuracy']:.4f} | val_inj_r={val_metrics['recall']:.4f} | "
+                    f"val_acc={val_metrics['accuracy']:.4f} | val_unsafe_r={val_metrics['recall']:.4f} | "
                     f"val_macro_f1={val_metrics['macro_f1']:.4f} | val_benign_fpr={val_metrics['fpr']:.4f}"
                 )
 
@@ -615,7 +638,7 @@ def main() -> None:
                     save_checkpoint(
                         path=new_ckpt_path,
                         backbone=backbone,
-                        injection_head=injection_head,
+                        security_head=security_head,
                         phase=phase,
                         epoch=epoch,
                         val_metrics=val_metrics,
@@ -652,7 +675,7 @@ def main() -> None:
                     save_checkpoint(
                         path=new_ckpt_path,
                         backbone=backbone,
-                        injection_head=injection_head,
+                        security_head=security_head,
                         phase=phase,
                         epoch=epoch,
                         val_metrics={},
@@ -675,10 +698,10 @@ def main() -> None:
     if best_ckpt_path is not None and best_ckpt_path.exists():
         checkpoint = torch.load(best_ckpt_path, map_location=device, weights_only=True)
         backbone.load_state_dict(checkpoint["backbone_state_dict"])
-        injection_head.load_state_dict(checkpoint["injection_head_state_dict"])
+        security_head.load_state_dict(checkpoint["security_head_state_dict"])
         if save_dtype is not None:
             backbone.to(dtype=save_dtype)
-            injection_head.to(dtype=save_dtype)
+            security_head.to(dtype=save_dtype)
         val_f1 = checkpoint["val_metrics"].get("macro_f1")
         f1_msg = f", val_macro_f1={val_f1:.4f}" if val_f1 is not None else ""
         print(
@@ -691,7 +714,7 @@ def main() -> None:
     if len(val_ds) > 0:
         _, val_labels, val_probs = evaluate(
             backbone=backbone,
-            injection_head=injection_head,
+            security_head=security_head,
             loader=val_loader,
             criterion=criterion,
             device=device,
@@ -707,7 +730,6 @@ def main() -> None:
             f"val_recall={calibrated_val_metrics['recall']:.4f} | val_macro_f1={calibrated_val_metrics['macro_f1']:.4f}"
         )
 
-        # Persist the calibrated threshold back into the saved checkpoint
         if best_ckpt_path is not None and best_ckpt_path.exists():
             checkpoint["threshold"] = calibrated_threshold
             checkpoint["calibrated_val_metrics"] = calibrated_val_metrics
@@ -715,7 +737,7 @@ def main() -> None:
 
     test_metrics_default = evaluate(
         backbone=backbone,
-        injection_head=injection_head,
+        security_head=security_head,
         loader=test_loader,
         criterion=criterion,
         device=device,
@@ -728,7 +750,7 @@ def main() -> None:
     if calibrated_threshold != 0.5:
         test_metrics_calibrated = evaluate(
             backbone=backbone,
-            injection_head=injection_head,
+            security_head=security_head,
             loader=test_loader,
             criterion=criterion,
             device=device,
