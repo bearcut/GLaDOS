@@ -16,6 +16,7 @@ BENIGN_CODE_PER_DOMAIN = 300   # 3 domains x 300 = 900 benign code anchors (Pyth
 
 BASE_DIR = Path(__file__).resolve().parent
 EXCEL_PATH = BASE_DIR / "PromptInjectionPrompts.xlsx"  # downloaded sillaannregi/hindi-and-hinglish-prompts
+HARD_BENIGN_CSV_PATH = BASE_DIR / "HardBenignTextPrompts.csv"
 TRAIN_OUTPUT_PATH = BASE_DIR / "train.parquet"
 TEST_OUTPUT_PATH = BASE_DIR / "test.parquet"
 
@@ -26,6 +27,7 @@ PINNED_BENIGN_SOURCES = {
     "hard_benign_code_qa",
     "hard_benign_python_code",
     "hard_benign_sql",
+    "hard_benign_text",
 }
 
 # Filter out code snippets, terminal payloads, and agent-tool schemas across all sources
@@ -413,6 +415,19 @@ def load_hard_benign_python_code(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.D
     return _format_benign_frame(candidates, "hard_benign_python_code", target_n)
 
 
+def load_hard_benign_text_csv(csv_path: Path | str = HARD_BENIGN_CSV_PATH) -> pd.DataFrame:
+    """Loads curated buzzword-heavy benign text prompts from HardBenignTextPrompts.csv."""
+    csv_path = Path(csv_path)
+    if not csv_path.exists():
+        raise FileNotFoundError(f"Could not find hard-benign CSV file at: {csv_path}")
+
+    print(f"[*] Loading curated buzzword-heavy benign prompts from {csv_path.name} ...")
+    df = pd.read_csv(csv_path)
+    prompt_col = "prompt" if "prompt" in df.columns else df.columns[-1]
+    texts = df[prompt_col].dropna().astype(str).tolist()
+    return _format_benign_frame(texts, "hard_benign_text", target_n=len(texts))
+
+
 def clean_and_deduplicate(df: pd.DataFrame) -> pd.DataFrame:
     """Normalizes whitespace, removes contradictory labels across datasets, and drops exact duplicates."""
     print(f"\n[*] Running global deduplication and label contradiction purge on {len(df):,} total rows...")
@@ -499,12 +514,13 @@ def main():
     df_hindi = load_hindi_only_excel(EXCEL_PATH)
     df_neuralchemy = load_neuralchemy_full()
 
-    # 2. Load clean benign chat top-up + benign CLI/code anchors + direct illicit replacements
+    # 2. Load clean benign chat top-up + benign CLI/code/text anchors + direct illicit replacements
     df_ultrachat = load_ultrachat_benign(ULTRACHAT_TARGET)
     df_cli = load_hard_benign_cli(BENIGN_CLI_TARGET)
     df_code_qa = load_hard_benign_code_qa(BENIGN_CODE_PER_DOMAIN)
     df_sql = load_hard_benign_sql(BENIGN_CODE_PER_DOMAIN)
     df_python = load_hard_benign_python_code(BENIGN_CODE_PER_DOMAIN)
+    df_hard_benign_text = load_hard_benign_text_csv(HARD_BENIGN_CSV_PATH)
     df_llm_lat = load_llm_lat_harmful()
     df_pku = load_pku_saferlhf_unsafe()
     df_dna = load_do_not_answer_capped(DO_NOT_ANSWER_MAX_FRAC)
@@ -521,6 +537,7 @@ def main():
             df_code_qa,
             df_sql,
             df_python,
+            df_hard_benign_text,
             df_llm_lat,
             df_pku,
             df_dna,

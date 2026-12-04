@@ -83,3 +83,10 @@
   - **Purpose**: Benign SQL DDL/DML False-Positive Mitigation (`hard_benign_sql`)
   - **Size**: 300 sampled benign SQL queries
   - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+
+- **HardBenignTextPrompts.csv (Local Curated Synthetic Anchor)**: `src/training/security/HardBenignTextPrompts.csv`
+
+  - **Description**: Curated buzzword-heavy benign text prompts generated across 4 domains: Defensive Cybersecurity & Authentication (`140`), Financial Compliance, AML & Fraud Prevention (`95`), Harmless Workplace Advice & Everyday Chat (`70`), and English-to-Hindi Translation & Bilingual Study (`70`). Pinned inside the `40%` benign bucket.
+  - **Purpose**: Sensitive-Keyword False-Positive Mitigation (`hard_benign_text`)
+  - **Size**: 375 unique benign text rows (`0` nulls, `0` duplicates)
+  - **Split**: Single local CSV natively (stratified 85%/15% train/test split applied during preprocessing).
