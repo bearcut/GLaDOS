@@ -251,8 +251,31 @@ def unwrap_routellm_source(raw: Any) -> str:
 
 def write_parquet_with_schema(df: pd.DataFrame, path: Path, schema: pa.Schema) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".tmp.parquet")
     table = pa.Table.from_pandas(df, schema=schema, preserve_index=False)
-    pq.write_table(table, path, compression="snappy")
+    pq.write_table(table, tmp_path, compression="snappy")
+    os.replace(tmp_path, path)
+
+
+def _load_or_build_source(
+    sources_dir: Path,
+    source_name: str,
+    skip_cache: bool,
+    builder_fn,
+) -> pd.DataFrame:
+    """Load a raw downloaded source from `cache/sources/<name>.parquet` or fetch and cache it."""
+    cache_file = sources_dir / f"{source_name}.parquet"
+    if cache_file.exists() and not skip_cache:
+        df = pd.read_parquet(cache_file)
+        print(f"  [cache hit] {source_name}: loaded {len(df):,} rows from {cache_file}")
+        return df
+
+    print(f"  [downloading] {source_name}...")
+    df = builder_fn()
+    sources_dir.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(cache_file, index=False, compression="snappy")
+    print(f"  [cached] {source_name}: saved {len(df):,} rows to {cache_file}")
+    return df
 
 
 # ---------------------------------------------------------------------------
@@ -260,47 +283,74 @@ def write_parquet_with_schema(df: pd.DataFrame, path: Path, schema: pa.Schema) -
 # ---------------------------------------------------------------------------
 def build_calibration_set(
     output_path: Path,
+    cache_dir: Path,
     target_rows: int = 8000,
     seed: int = RANDOM_SEED,
+    skip_cache: bool = False,
+    require_full_hashes: bool = True,
 ) -> Tuple[pd.DataFrame, Set[str]]:
+    sources_dir = cache_dir / "sources"
+    hashes_cache = cache_dir / "routellm_hashes.parquet"
+
+    if output_path.exists() and not skip_cache and (hashes_cache.exists() or not require_full_hashes):
+        print(f"\n[Step 1/5] [cache hit] Skipping calibration build; loading {output_path}...")
+        df_cal = pd.read_parquet(output_path)
+        if hashes_cache.exists():
+            excluded_hashes = set(pd.read_parquet(hashes_cache)["hash"].astype(str).tolist())
+        else:
+            excluded_hashes = {sha256_canonical(t) for t in df_cal["text"].astype(str)}
+        print(f"  Loaded {len(df_cal):,} calibration rows and {len(excluded_hashes):,} excluded RouteLLM hashes.")
+        return df_cal, excluded_hashes
+
     print("\n[Step 1/5] Building held-out empirical calibration set from routellm/gpt4_dataset...")
-    all_rows: List[Dict[str, Any]] = []
+
+    def _fetch_routellm() -> pd.DataFrame:
+        rows: List[Dict[str, Any]] = []
+        for split in ("train", "validation"):
+            ds = load_dataset("routellm/gpt4_dataset", split=split)
+            for row in tqdm(ds, desc=f"routellm/{split}"):
+                raw_prompt = unwrap_routellm_prompt(row.get("prompt"))
+                if raw_prompt is None:
+                    continue
+                raw_score = row.get("mixtral_score")
+                if raw_score is None:
+                    continue
+                try:
+                    score_int = int(float(raw_score))
+                except (TypeError, ValueError):
+                    continue
+                if score_int < 1 or score_int > 5:
+                    continue
+                rows.append(
+                    {
+                        "text": raw_prompt,
+                        "mixtral_score": np.int64(score_int),
+                        "source": unwrap_routellm_source(row.get("source")),
+                    }
+                )
+        return pd.DataFrame(rows)
+
+    df_raw = _load_or_build_source(sources_dir, "routellm_gpt4_dataset", skip_cache, _fetch_routellm)
+
     all_routellm_hashes: Set[str] = set()
     seen_hashes: Set[str] = set()
+    dedup_rows: List[Dict[str, Any]] = []
+    for row in df_raw.itertuples(index=False):
+        h = sha256_canonical(row.text)
+        all_routellm_hashes.add(h)
+        if h in seen_hashes:
+            continue
+        seen_hashes.add(h)
+        dedup_rows.append(
+            {
+                "text": row.text,
+                "mixtral_score": np.int64(row.mixtral_score),
+                "empirical_difficulty": np.float32((5.0 - float(row.mixtral_score)) / 4.0),
+                "source": row.source,
+            }
+        )
 
-    for split in ("train", "validation"):
-        ds = load_dataset("routellm/gpt4_dataset", split=split)
-        for row in ds:
-            raw_prompt = unwrap_routellm_prompt(row.get("prompt"))
-            if raw_prompt is None:
-                continue
-            h = sha256_canonical(raw_prompt)
-            all_routellm_hashes.add(h)
-            if h in seen_hashes:
-                continue
-
-            raw_score = row.get("mixtral_score")
-            if raw_score is None:
-                continue
-            try:
-                score_int = int(float(raw_score))
-            except (TypeError, ValueError):
-                continue
-            if score_int < 1 or score_int > 5:
-                continue
-
-            seen_hashes.add(h)
-
-            all_rows.append(
-                {
-                    "text": raw_prompt,
-                    "mixtral_score": np.int64(score_int),
-                    "empirical_difficulty": np.float32((5.0 - float(score_int)) / 4.0),
-                    "source": unwrap_routellm_source(row.get("source")),
-                }
-            )
-
-    df_all = pd.DataFrame(all_rows)
+    df_all = pd.DataFrame(dedup_rows)
     print(f"  Loaded {len(df_all):,} unique valid RouteLLM prompts across train+validation.")
     print(f"  Raw mixtral_score counts:\n{df_all['mixtral_score'].value_counts().sort_index().to_string()}")
 
@@ -325,6 +375,8 @@ def build_calibration_set(
     df_cal["empirical_difficulty"] = df_cal["empirical_difficulty"].astype(np.float32)
 
     write_parquet_with_schema(df_cal, output_path, CALIBRATION_PARQUET_SCHEMA)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"hash": sorted(all_routellm_hashes)}).to_parquet(hashes_cache, index=False, compression="snappy")
     print(f"  Saved {len(df_cal):,} stratified calibration rows to {output_path}")
     print(f"  Stratified mixtral_score counts:\n{df_cal['mixtral_score'].value_counts().sort_index().to_string()}")
     return df_cal, all_routellm_hashes
@@ -382,20 +434,31 @@ def _sample_stream(
     config_name: Optional[str],
     split: str,
     take_n: int,
-    shuffle_buffer: int = 10_000,
+    shuffle_buffer: int = 500,
     seed: int = RANDOM_SEED,
 ):
+    print(f"    Streaming {repo} ({split}, buffer={shuffle_buffer}, take={take_n:,})...", flush=True)
     ds = load_dataset(repo, config_name, split=split, streaming=True)
     if shuffle_buffer > 0:
         ds = ds.shuffle(seed=seed, buffer_size=shuffle_buffer)
-    return ds.take(take_n)
+    return tqdm(ds.take(take_n), total=take_n, desc=repo.split("/")[-1])
 
 
 def collect_candidate_pool(
     excluded_hashes: Set[str],
+    cache_dir: Path,
     seed: int = RANDOM_SEED,
+    skip_cache: bool = False,
 ) -> pd.DataFrame:
+    pool_cache_path = cache_dir / "candidate_pool.parquet"
+    if pool_cache_path.exists() and not skip_cache:
+        print(f"\n[Step 2/5] [cache hit] Skipping candidate pool collection; loading {pool_cache_path}...")
+        df_pool = pd.read_parquet(pool_cache_path)
+        print(f"  Loaded {len(df_pool):,} cached candidate prompts.")
+        return df_pool
+
     print("\n[Step 2/5] Collecting ~50k diverse English candidate prompts...")
+    sources_dir = cache_dir / "sources"
     seen_hashes: Set[str] = set(excluded_hashes)
     records: List[Dict[str, str]] = []
     rejected_leakage = 0
@@ -416,90 +479,136 @@ def collect_candidate_pool(
         records.append({"raw_prompt": cleaned, "source": source, "lang": "en", "group_id": gid})
         return True
 
+    def add_source_df(df_src: pd.DataFrame, label: str) -> None:
+        added = 0
+        for row in df_src.itertuples(index=False):
+            gk = row.group_key if isinstance(row.group_key, str) and row.group_key else None
+            if try_add(row.raw_prompt, source=row.source, group_key=gk):
+                added += 1
+        print(f"  {label}: +{added:,} unique (total pool: {len(records):,})")
+
     # 1a. Curated trivial greetings / quick QA
     for tpl in TRIVIAL_SEED_TEMPLATES:
         try_add(tpl, source="curated_trivial")
 
-    # 1b. Trivial & general QA / rewriting / closed QA / creative from databricks-dolly-15k (~12k)
-    dolly = load_dataset("databricks/databricks-dolly-15k", split="train").shuffle(seed=seed)
-    dolly_added = 0
-    for row in dolly:
-        instr = (row.get("instruction") or "").strip()
-        ctx = (row.get("context") or "").strip()
-        cat = (row.get("category") or "general").strip()
-        prompt = f"Context:\n{ctx}\n\nQuestion:\n{instr}" if ctx else instr
-        if try_add(prompt, source=f"dolly/{cat}"):
-            dolly_added += 1
-    print(f"  databricks/databricks-dolly-15k: +{dolly_added:,}")
+    # 1b. Trivial & general QA / rewriting / closed QA / creative from databricks-dolly-15k (~14.7k)
+    def _fetch_dolly() -> pd.DataFrame:
+        ds = load_dataset("databricks/databricks-dolly-15k", split="train").shuffle(seed=seed)
+        rows = []
+        for row in ds:
+            instr = (row.get("instruction") or "").strip()
+            ctx = (row.get("context") or "").strip()
+            cat = (row.get("category") or "general").strip()
+            prompt = f"Context:\n{ctx}\n\nQuestion:\n{instr}" if ctx else instr
+            rows.append({"raw_prompt": prompt, "source": f"dolly/{cat}", "group_key": ""})
+        return pd.DataFrame(rows)
 
-    # 1c. Simple instructions from tatsu-lab/alpaca (~8k short-to-medium non-code tasks)
-    alpaca = load_dataset("tatsu-lab/alpaca", split="train").shuffle(seed=seed)
-    alpaca_added = 0
-    for row in alpaca:
-        if alpaca_added >= 8_000:
-            break
-        instr = (row.get("instruction") or "").strip()
-        inp = (row.get("input") or "").strip()
-        prompt = f"{instr}\n\n{inp}" if inp else instr
-        if try_add(prompt, source="alpaca"):
-            alpaca_added += 1
-    print(f"  tatsu-lab/alpaca: +{alpaca_added:,}")
+    add_source_df(_load_or_build_source(sources_dir, "dolly", skip_cache, _fetch_dolly), "databricks/databricks-dolly-15k")
+
+    # 1c. Simple instructions from tatsu-lab/alpaca (~8k)
+    def _fetch_alpaca() -> pd.DataFrame:
+        ds = load_dataset("tatsu-lab/alpaca", split="train").shuffle(seed=seed)
+        rows = []
+        for row in ds:
+            if len(rows) >= 8_500:
+                break
+            instr = (row.get("instruction") or "").strip()
+            inp = (row.get("input") or "").strip()
+            prompt = f"{instr}\n\n{inp}" if inp else instr
+            rows.append({"raw_prompt": prompt, "source": "alpaca", "group_key": ""})
+        return pd.DataFrame(rows)
+
+    add_source_df(_load_or_build_source(sources_dir, "alpaca", skip_cache, _fetch_alpaca), "tatsu-lab/alpaca")
 
     # 2. General chat, multi-constraint, rewriting from HuggingFaceH4/ultrachat_200k (~12k)
-    ultrachat_added = 0
-    for row in _sample_stream("HuggingFaceH4/ultrachat_200k", None, "train_sft", take_n=16_000, seed=seed):
-        if ultrachat_added >= 12_000:
-            break
-        prompt = row.get("prompt")
-        if not prompt and row.get("messages"):
-            first_msg = row["messages"][0]
-            prompt = first_msg.get("content") if isinstance(first_msg, dict) else None
-        if try_add(prompt, source="ultrachat_200k"):
-            ultrachat_added += 1
-    print(f"  HuggingFaceH4/ultrachat_200k: +{ultrachat_added:,}")
+    def _fetch_ultrachat() -> pd.DataFrame:
+        rows = []
+        for row in _sample_stream("HuggingFaceH4/ultrachat_200k", None, "train_sft", take_n=14_000, seed=seed):
+            if len(rows) >= 12_000:
+                break
+            prompt = row.get("prompt")
+            if not prompt and row.get("messages"):
+                first_msg = row["messages"][0]
+                prompt = first_msg.get("content") if isinstance(first_msg, dict) else None
+            if prompt:
+                rows.append({"raw_prompt": prompt, "source": "ultrachat_200k", "group_key": ""})
+        return pd.DataFrame(rows)
+
+    add_source_df(
+        _load_or_build_source(sources_dir, "ultrachat_200k", skip_cache, _fetch_ultrachat),
+        "HuggingFaceH4/ultrachat_200k",
+    )
 
     # 3. Math & multi-step reasoning: openai/gsm8k + meta-math/MetaMathQA (~10k)
-    gsm_added = 0
-    for split in ("train", "test"):
-        gsm = load_dataset("openai/gsm8k", "main", split=split)
-        for row in gsm:
-            if try_add(row.get("question"), source=f"gsm8k/{split}"):
-                gsm_added += 1
-    print(f"  openai/gsm8k: +{gsm_added:,}")
+    def _fetch_gsm8k() -> pd.DataFrame:
+        rows = []
+        for split in ("train", "test"):
+            ds = load_dataset("openai/gsm8k", "main", split=split)
+            for row in ds:
+                rows.append({"raw_prompt": row.get("question"), "source": f"gsm8k/{split}", "group_key": ""})
+        return pd.DataFrame(rows)
+
+    df_gsm = _load_or_build_source(sources_dir, "gsm8k", skip_cache, _fetch_gsm8k)
+    before_gsm = len(records)
+    add_source_df(df_gsm, "openai/gsm8k")
+    gsm_added = len(records) - before_gsm
 
     metamath_target = max(0, 10_000 - gsm_added)
-    metamath_added = 0
-    for row in _sample_stream("meta-math/MetaMathQA", None, "train", take_n=metamath_target * 3, seed=seed):
-        if metamath_added >= metamath_target:
+
+    def _fetch_metamath() -> pd.DataFrame:
+        rows = []
+        fetch_n = max(1500, metamath_target * 2)
+        for row in _sample_stream("meta-math/MetaMathQA", None, "train", take_n=fetch_n, seed=seed):
+            orig_q = row.get("original_question") or row.get("query") or ""
+            rows.append({"raw_prompt": row.get("query"), "source": "metamath_qa", "group_key": orig_q})
+        return pd.DataFrame(rows)
+
+    df_meta = _load_or_build_source(sources_dir, "metamath_qa", skip_cache, _fetch_metamath)
+    meta_added = 0
+    for row in df_meta.itertuples(index=False):
+        if meta_added >= metamath_target:
             break
-        orig_q = row.get("original_question") or row.get("query")
-        if try_add(row.get("query"), source="metamath_qa", group_key=orig_q):
-            metamath_added += 1
-    print(f"  meta-math/MetaMathQA: +{metamath_added:,}")
+        gk = row.group_key if isinstance(row.group_key, str) and row.group_key else None
+        if try_add(row.raw_prompt, source=row.source, group_key=gk):
+            meta_added += 1
+    print(f"  meta-math/MetaMathQA: +{meta_added:,} unique (total pool: {len(records):,})")
 
     # 4. Coding & technical domain knowledge: CodeAlpaca-20k + glaive-code-assistant (~14k)
-    code_alpaca = load_dataset("sahil2801/CodeAlpaca-20k", split="train").shuffle(seed=seed)
-    code_alpaca_added = 0
-    for row in code_alpaca:
-        if code_alpaca_added >= 7_000:
-            break
-        instr = (row.get("instruction") or "").strip()
-        inp = (row.get("input") or "").strip()
-        prompt = f"{instr}\n\n{inp}" if inp else instr
-        if try_add(prompt, source="code_alpaca"):
-            code_alpaca_added += 1
-    print(f"  sahil2801/CodeAlpaca-20k: +{code_alpaca_added:,}")
+    def _fetch_code_alpaca() -> pd.DataFrame:
+        ds = load_dataset("sahil2801/CodeAlpaca-20k", split="train").shuffle(seed=seed)
+        rows = []
+        for row in ds:
+            if len(rows) >= 7_500:
+                break
+            instr = (row.get("instruction") or "").strip()
+            inp = (row.get("input") or "").strip()
+            prompt = f"{instr}\n\n{inp}" if inp else instr
+            rows.append({"raw_prompt": prompt, "source": "code_alpaca", "group_key": ""})
+        return pd.DataFrame(rows)
 
-    glaive_added = 0
-    for row in _sample_stream("glaiveai/glaive-code-assistant", None, "train", take_n=10_000, seed=seed):
-        if glaive_added >= 7_000:
-            break
-        if try_add(row.get("question"), source="glaive_code"):
-            glaive_added += 1
-    print(f"  glaiveai/glaive-code-assistant: +{glaive_added:,}")
+    add_source_df(
+        _load_or_build_source(sources_dir, "code_alpaca", skip_cache, _fetch_code_alpaca),
+        "sahil2801/CodeAlpaca-20k",
+    )
+
+    def _fetch_glaive() -> pd.DataFrame:
+        rows = []
+        for row in _sample_stream("glaiveai/glaive-code-assistant", None, "train", take_n=8_500, seed=seed):
+            if len(rows) >= 7_500:
+                break
+            rows.append({"raw_prompt": row.get("question"), "source": "glaive_code", "group_key": ""})
+        return pd.DataFrame(rows)
+
+    add_source_df(
+        _load_or_build_source(sources_dir, "glaive_code", skip_cache, _fetch_glaive),
+        "glaiveai/glaive-code-assistant",
+    )
 
     df_pool = pd.DataFrame(records)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    df_pool.to_parquet(pool_cache_path, index=False, compression="snappy")
     print(f"  Total candidate pool: {len(df_pool):,} unique prompts (excluded {rejected_leakage:,} RouteLLM overlaps)")
+    print(f"  Cached merged candidate pool to {pool_cache_path}")
     return df_pool
 
 
@@ -547,10 +656,37 @@ def run_teacher_smoke_test(
     )
 
 
+def _build_token_budget_batches(
+    sorted_indices: List[int],
+    raw_prompts: List[str],
+    max_batch_size: int,
+    max_chars_per_batch: int = 24_000,
+) -> List[List[int]]:
+    """Group sorted indices into batches bounded by both sample count and total char/token budget."""
+    batches: List[List[int]] = []
+    cur_batch: List[int] = []
+    cur_max_chars = 0
+    for idx in sorted_indices:
+        # Approximate padded batch cost = len(batch) * max_len_in_batch (capped at ~512 tokens ~ 2048 chars).
+        prompt_chars = min(len(raw_prompts[idx]), 2048)
+        next_max = max(cur_max_chars, prompt_chars)
+        next_cost = (len(cur_batch) + 1) * next_max
+        if cur_batch and (len(cur_batch) >= max_batch_size or next_cost > max_chars_per_batch):
+            batches.append(cur_batch)
+            cur_batch = [idx]
+            cur_max_chars = prompt_chars
+        else:
+            cur_batch.append(idx)
+            cur_max_chars = next_max
+    if cur_batch:
+        batches.append(cur_batch)
+    return batches
+
+
 def score_pool_with_teacher(
     df_pool: pd.DataFrame,
     cache_path: Path,
-    batch_size: int = 64,
+    batch_size: int = 32,
     skip_cache: bool = False,
 ) -> pd.DataFrame:
     if cache_path.exists() and not skip_cache:
@@ -564,37 +700,42 @@ def score_pool_with_teacher(
     print(f"\n[Step 3/5] Running offline teacher distillation ({TEACHER_MODEL_ID}) on {len(df_pool):,} prompts...")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
-    print(f"  Device: {device} | bfloat16 autocast: {use_bf16} | batch_size: {batch_size}")
+    print(f"  Device: {device} | bfloat16 autocast: {use_bf16} | max_batch_size: {batch_size}")
 
     tokenizer = AutoTokenizer.from_pretrained(TEACHER_MODEL_ID)
     model = TeacherComplexityModel.from_pretrained(TEACHER_MODEL_ID).to(device).eval()
 
     run_teacher_smoke_test(model, tokenizer, device)
 
-    # Sort by approximate length to minimize padding waste during inference, then restore order.
+    # Sort longest-first so peak VRAM (512-token batches) is exercised immediately without end-of-run OOM.
     raw_prompts = df_pool["raw_prompt"].tolist()
-    sorted_indices = sorted(range(len(raw_prompts)), key=lambda i: len(raw_prompts[i]))
+    sorted_indices = sorted(range(len(raw_prompts)), key=lambda i: len(raw_prompts[i]), reverse=True)
+    batches = _build_token_budget_batches(sorted_indices, raw_prompts, max_batch_size=batch_size)
     scores: Dict[str, np.ndarray] = {
         dim: np.zeros(len(raw_prompts), dtype=np.float32) for dim in TARGET_DIMENSIONS
     }
 
     t0 = time.perf_counter()
-    for start in tqdm(range(0, len(sorted_indices), batch_size), desc="Teacher inference"):
-        batch_idx = sorted_indices[start : start + batch_size]
-        batch_texts = [_to_teacher_input(raw_prompts[i]) for i in batch_idx]
-        enc = tokenizer(
-            batch_texts,
-            return_tensors="pt",
-            add_special_tokens=True,
-            max_length=512,
-            padding=True,
-            truncation=True,
-        )
-        enc = {k: v.to(device, non_blocking=True) for k, v in enc.items()}
-        with torch.no_grad(), torch.amp.autocast(device.type, dtype=torch.bfloat16, enabled=use_bf16):
-            out = model(enc)
-        for dim in TARGET_DIMENSIONS:
-            scores[dim][batch_idx] = np.clip(out[dim], 0.0, 1.0).astype(np.float32)
+    with torch.inference_mode():
+        for batch_idx in tqdm(batches, desc="Teacher inference"):
+            batch_texts = [_to_teacher_input(raw_prompts[i]) for i in batch_idx]
+            enc = tokenizer(
+                batch_texts,
+                return_tensors="pt",
+                add_special_tokens=True,
+                max_length=512,
+                padding=True,
+                truncation=True,
+            )
+            enc = {k: v.to(device, non_blocking=True) for k, v in enc.items()}
+            with torch.amp.autocast(device.type, dtype=torch.bfloat16, enabled=use_bf16):
+                out = model(enc)
+            for dim in TARGET_DIMENSIONS:
+                scores[dim][batch_idx] = np.clip(out[dim], 0.0, 1.0).astype(np.float32)
+            del enc, out
+
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
 
     elapsed = time.perf_counter() - t0
     print(f"  Scored {len(raw_prompts):,} prompts in {elapsed:.1f}s ({len(raw_prompts) / max(elapsed, 1e-6):.1f} prompts/s)")
@@ -610,14 +751,14 @@ def score_pool_with_teacher(
 
 
 # ---------------------------------------------------------------------------
-# Step 3: Anti-Collapse 5-Bin Uniform Stratification
+# Step 3: Anti-Collapse Tail-Preserving + 5-Bin Uniform Stratification
 # ---------------------------------------------------------------------------
 def stratify_uniform_5bins(
     df_scored: pd.DataFrame,
     target_rows: int = 28_000,
     seed: int = RANDOM_SEED,
 ) -> pd.DataFrame:
-    print(f"\n[Step 4/5] Applying 5-bin anti-collapse stratification (target ~{target_rows:,} rows)...")
+    print(f"\n[Step 4/5] Applying tail-preserving + 5-bin anti-collapse stratification (target ~{target_rows:,} rows)...")
     df = df_scored.copy()
     strat_score = np.zeros(len(df), dtype=np.float64)
     for dim, weight in STRAT_WEIGHTS.items():
@@ -633,23 +774,48 @@ def stratify_uniform_5bins(
     for b in range(5):
         print(f"    bin {b} ([{b*0.2:.1f}, {(b+1)*0.2:.1f}{' ]' if b==4 else ')'}): {int(pool_bin_counts.get(b, 0)):,}")
 
-    # Water-filling allocation across the 5 bins to keep distribution as flat as possible.
     rng = np.random.default_rng(seed)
-    groups = {b: df[df["strat_bin"] == b] for b in range(5)}
-    ordered_bins = sorted(groups.keys(), key=lambda b: len(groups[b]))
+    target_total = min(target_rows, len(df))
 
-    selected_parts: List[pd.DataFrame] = []
-    remaining_target = min(target_rows, len(df))
-    for idx, b in enumerate(ordered_bins):
-        grp = groups[b]
-        bins_left = len(ordered_bins) - idx
-        quota = min(len(grp), max(1, remaining_target // bins_left)) if len(grp) > 0 else 0
-        if quota > 0:
-            selected_parts.append(grp.sample(n=quota, random_state=int(rng.integers(0, 1_000_000))))
-            remaining_target -= quota
+    # Stage A: Preserve rare positive tails on sparse dimensions (contextual_knowledge, reasoning, creativity_scope)
+    # so sparse high-complexity/open-world examples aren't diluted below std > 0.12.
+    rare_mask = (
+        (df["contextual_knowledge"] >= 0.22)
+        | (df["reasoning"] >= 0.45)
+        | (df["creativity_scope"] >= 0.50)
+    )
+    df_rare = df[rare_mask]
+    rare_cap = int(target_total * 0.60)
+    if len(df_rare) > rare_cap:
+        # Always prioritize all high contextual_knowledge rows first, then fill remaining rare cap
+        df_ctx_tail = df_rare[df_rare["contextual_knowledge"] >= 0.22]
+        if len(df_ctx_tail) >= rare_cap:
+            df_rare = df_ctx_tail.sample(n=rare_cap, random_state=int(rng.integers(0, 1_000_000)))
+        else:
+            df_other_rare = df_rare.drop(df_ctx_tail.index).sample(
+                n=rare_cap - len(df_ctx_tail),
+                random_state=int(rng.integers(0, 1_000_000)),
+            )
+            df_rare = pd.concat([df_ctx_tail, df_other_rare], ignore_index=False)
+
+    # Stage B: Water-filling allocation across populated 5-bins on remaining rows.
+    df_rest = df.drop(df_rare.index)
+    remaining_target = max(0, target_total - len(df_rare))
+    selected_parts: List[pd.DataFrame] = [df_rare]
+
+    if remaining_target > 0 and len(df_rest) > 0:
+        groups = {b: df_rest[df_rest["strat_bin"] == b] for b in range(5)}
+        ordered_bins = sorted([b for b in range(5) if len(groups[b]) > 0], key=lambda b: len(groups[b]))
+        for idx, b in enumerate(ordered_bins):
+            grp = groups[b]
+            bins_left = len(ordered_bins) - idx
+            quota = min(len(grp), max(1, remaining_target // bins_left))
+            if quota > 0:
+                selected_parts.append(grp.sample(n=quota, random_state=int(rng.integers(0, 1_000_000))))
+                remaining_target -= quota
 
     df_strat = pd.concat(selected_parts, ignore_index=True).sample(frac=1.0, random_state=seed).reset_index(drop=True)
-    print(f"  Stratified total rows: {len(df_strat):,}")
+    print(f"  Stratified total rows: {len(df_strat):,} (rare-tail preserved: {len(df_rare):,})")
     strat_bin_counts = df_strat["strat_bin"].value_counts().sort_index()
     for b in range(5):
         print(f"    sampled bin {b}: {int(strat_bin_counts.get(b, 0)):,}")
@@ -792,7 +958,7 @@ def parse_args() -> argparse.Namespace:
         default=PROJECT_ROOT / "configs" / "config.yaml",
         help="Path to configs/config.yaml",
     )
-    parser.add_argument("--batch-size", type=int, default=64, help="Teacher inference batch size")
+    parser.add_argument("--batch-size", type=int, default=32, help="Max teacher inference batch size")
     parser.add_argument("--target-rows", type=int, default=28_000, help="Stratified train+test target row count")
     parser.add_argument("--cal-rows", type=int, default=8_000, help="Calibration set target row count (5k-10k)")
     parser.add_argument("--skip-cache", action="store_true", help="Re-run teacher inference ignoring cache")
@@ -803,23 +969,43 @@ def main() -> None:
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     args = parse_args()
     paths = load_paths_from_config(args.config)
-    cache_path = paths["train"].parent / "raw_teacher_scores_cache.parquet"
+    cache_dir = paths["train"].parent / "cache"
+    score_cache_path = cache_dir / "raw_teacher_scores.parquet"
+    legacy_score_cache = paths["train"].parent / "raw_teacher_scores_cache.parquet"
+
+    active_score_cache = (
+        score_cache_path
+        if score_cache_path.exists()
+        else (legacy_score_cache if legacy_score_cache.exists() else score_cache_path)
+    )
+    need_pool_collection = args.skip_cache or not active_score_cache.exists()
 
     df_cal, excluded_hashes = build_calibration_set(
         output_path=paths["calibration"],
+        cache_dir=cache_dir,
         target_rows=args.cal_rows,
         seed=RANDOM_SEED,
-    )
-    df_pool = collect_candidate_pool(
-        excluded_hashes=excluded_hashes,
-        seed=RANDOM_SEED,
-    )
-    df_scored = score_pool_with_teacher(
-        df_pool=df_pool,
-        cache_path=cache_path,
-        batch_size=args.batch_size,
         skip_cache=args.skip_cache,
+        require_full_hashes=need_pool_collection,
     )
+
+    if active_score_cache.exists() and not args.skip_cache:
+        print(f"\n[Step 2/5 & 3/5] [cache hit] Skipping pool collection & teacher GPU scoring; using {active_score_cache}...")
+        df_scored = pd.read_parquet(active_score_cache)
+    else:
+        df_pool = collect_candidate_pool(
+            excluded_hashes=excluded_hashes,
+            cache_dir=cache_dir,
+            seed=RANDOM_SEED,
+            skip_cache=args.skip_cache,
+        )
+        df_scored = score_pool_with_teacher(
+            df_pool=df_pool,
+            cache_path=score_cache_path,
+            batch_size=args.batch_size,
+            skip_cache=args.skip_cache,
+        )
+
     df_strat = stratify_uniform_5bins(
         df_scored=df_scored,
         target_rows=args.target_rows,
