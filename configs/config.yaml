@@ -72,9 +72,9 @@ training:
   checkpoint_prompt_timeout: 5.0     # Seconds to wait for manual y/n save decision after each epoch (0 = auto)
 
   # Paths (relative to project root)
-  train_parquet: "src/training/security/train.parquet"
-  test_parquet: "src/training/security/test.parquet"
-  checkpoint_dir: "checkpoints/head1_security"
+  train_parquet: "training/security/train.parquet"
+  test_parquet: "training/security/test.parquet"
+  checkpoint_dir: "../checkpoints/head1_security"
 
 data:
   routing_train_path: "src/training/routing/train.parquet"
