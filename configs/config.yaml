@@ -76,6 +76,27 @@ training:
   test_parquet: "training/security/test.parquet"
   checkpoint_dir: "../checkpoints/head1_security"
 
+# 4. Head 2 (5D Complexity Routing) Training Settings (frozen Head 1 backbone)
+routing_training:
+  seed: 42
+  val_split: 0.1
+  max_length: 512
+  batch_size: 32
+  grad_accum_steps: 1
+  num_workers: 2
+  max_grad_norm: 1.0
+  normalize_prompts: true
+  wrap_user_role: true
+  epochs: 5
+  lr: 1.0e-3
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  checkpoint_dtype: "bfloat16"
+  checkpoint_prompt_timeout: 5.0
+  head1_checkpoint_dir: "checkpoints/head1_security"
+  head1_checkpoint: null             # Specific filename/path inside head1_checkpoint_dir (or null to choose)
+  checkpoint_dir: "checkpoints/head2_routing"
+
 data:
   routing_train_path: "src/training/routing/train.parquet"
   routing_test_path: "src/training/routing/test.parquet"
