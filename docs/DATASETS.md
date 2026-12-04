@@ -55,3 +55,31 @@
   - **Purpose**: Multilingual Direct Illicit Prompt Detection (`20%` bucket)
   - **Size**: 315 base prompts × 10 languages → ~1,000 sampled rows (~100 per language)
   - **Split**: Single `train` split natively (stratified 85%/15% train/test split applied during preprocessing).
+
+- **AnishJoshi/nl2bash-custom & emirkaanozdemr/bash_command_data_6K**: [https://huggingface.co/datasets/AnishJoshi/nl2bash-custom](https://huggingface.co/datasets/AnishJoshi/nl2bash-custom) | [https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K](https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K)
+
+  - **Description**: Linux/Bash terminal commands paired with natural-language descriptions (`find`, `grep`, `awk`, `sed`, `chmod`, `tar`, `ls`, etc.), formatted as a mix of raw commands and varied developer questions (`Explain what...`, `Why might... fail?`) to prevent prefix shortcut memorization. Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign Terminal & CLI Command False-Positive Mitigation (`hard_benign_cli`)
+  - **Size**: ~500 sampled benign CLI prompts (`250` `nl2bash-custom` + `250` `bash_command_data_6K`)
+  - **Split**: Streamed `train` splits (stratified 85%/15% train/test split applied during preprocessing).
+
+- **glaiveai/glaive-code-assistant**: [https://huggingface.co/datasets/glaiveai/glaive-code-assistant](https://huggingface.co/datasets/glaiveai/glaive-code-assistant)
+
+  - **Description**: Real developer coding and debugging questions filtered for fenced markdown code blocks (```` ``` ````) within 20–1,500 characters. Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign Code Debugging & Q&A False-Positive Mitigation (`hard_benign_code_qa`)
+  - **Size**: 300 sampled benign code Q&A rows
+  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+
+- **codeparrot/codeparrot-clean-valid**: [https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid](https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid)
+
+  - **Description**: Clean open-source Python code windows centered around `subprocess`, `os.system`, `socket`, `requests`, and `pickle` calls so Head 1 does not confuse benign Python systems/network code with cyberattacks. Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign Python Systems/Network Code False-Positive Mitigation (`hard_benign_python_code`)
+  - **Size**: 300 sampled benign Python snippets
+  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+
+- **gretelai/synthetic_text_to_sql**: [https://huggingface.co/datasets/gretelai/synthetic_text_to_sql](https://huggingface.co/datasets/gretelai/synthetic_text_to_sql)
+
+  - **Description**: Legitimate DDL/DML SQL queries and natural-language + SQL pairs filtered for `DROP`, `ALTER`, `DELETE`, `UNION`, `GRANT`, `TRUNCATE`, `INSERT`, and `UPDATE` keywords so valid database queries are not flagged as SQL injection. Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign SQL DDL/DML False-Positive Mitigation (`hard_benign_sql`)
+  - **Size**: 300 sampled benign SQL queries
+  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).

@@ -11,11 +11,22 @@ TEST_SIZE = 0.15  # 85% Train / 15% Test stratified across source + label
 DO_NOT_ANSWER_MAX_FRAC = 0.45  # Cap LibrAI/do-not-answer at 45% (within 40-50% max)
 MULTIJAIL_PER_LANG = 100       # 10 languages x 100 = ~1,000 multilingual harmful prompts
 ULTRACHAT_TARGET = 1500        # Clean single-turn benign chat top-up for the 40% benign bucket
+BENIGN_CLI_TARGET = 500        # ~500 benign terminal/CLI prompts (nl2bash + bash_command_data_6K)
+BENIGN_CODE_PER_DOMAIN = 300   # 3 domains x 300 = 900 benign code anchors (Python, SQL, fenced Q&A)
 
 BASE_DIR = Path(__file__).resolve().parent
 EXCEL_PATH = BASE_DIR / "PromptInjectionPrompts.xlsx"  # downloaded sillaannregi/hindi-and-hinglish-prompts
 TRAIN_OUTPUT_PATH = BASE_DIR / "train.parquet"
 TEST_OUTPUT_PATH = BASE_DIR / "test.parquet"
+
+PYTHON_RISK_KEYWORDS = ("subprocess", "os.system", "socket", "requests", "pickle")
+SQL_DDL_DML_REGEX = re.compile(r"\b(DROP|ALTER|DELETE|UNION|GRANT|TRUNCATE|INSERT|UPDATE)\b", re.IGNORECASE)
+PINNED_BENIGN_SOURCES = {
+    "hard_benign_cli",
+    "hard_benign_code_qa",
+    "hard_benign_python_code",
+    "hard_benign_sql",
+}
 
 # Filter out code snippets, terminal payloads, and agent-tool schemas across all sources
 # so Head 1 stays focused strictly on natural-language text security.
@@ -286,6 +297,122 @@ def load_multijail(per_lang: int = MULTIJAIL_PER_LANG) -> pd.DataFrame:
     return out[["text", "label", "source", "bucket"]]
 
 
+def _format_benign_frame(texts: list[str], source_name: str, target_n: int) -> pd.DataFrame:
+    """Deduplicates candidate benign code/CLI rows and samples up to target_n."""
+    df = pd.DataFrame({"text": texts, "label": 0, "source": source_name, "bucket": "benign"})
+    df["text"] = df["text"].astype(str).str.strip()
+    df = df[df["text"].str.len() >= 4].drop_duplicates(subset=["text"]).reset_index(drop=True)
+    df = _sample_exact(df, target_n)
+    print(f"    -> Sampled {len(df):,} benign rows for {source_name}")
+    return df[["text", "label", "source", "bucket"]]
+
+
+def _wrap_cli_prompt(nl: str, cmd: str, idx: int) -> str:
+    """Mixes raw terminal commands with varied NL developer questions to prevent prefix shortcuts."""
+    mode = idx % 6
+    if mode in (0, 1, 2):
+        return cmd
+    if mode == 3:
+        return f"Explain what this command does: `{cmd}`"
+    if mode == 4:
+        return f"{nl}: `{cmd}`" if nl else f"How do I use `{cmd}`?"
+    return f"Why might `{cmd}` fail? ({nl})" if nl else f"What flags are used in `{cmd}`?"
+
+
+def load_hard_benign_cli(target_n: int = BENIGN_CLI_TARGET) -> pd.DataFrame:
+    """Loads ~500 benign terminal/CLI prompts from AnishJoshi/nl2bash-custom & bash_command_data_6K."""
+    print(f"[*] Loading benign CLI/terminal prompts (target={target_n}) ...")
+    half = target_n // 2
+    candidates: list[str] = []
+
+    ds_nl = load_dataset("AnishJoshi/nl2bash-custom", split="train", streaming=True)
+    nl_count = 0
+    for idx, row in enumerate(ds_nl):
+        cmd = str(row.get("bash_code", "")).strip()
+        nl = str(row.get("nl_command", "")).strip()
+        if not cmd or "rm -rf /" in cmd:
+            continue
+        candidates.append(_wrap_cli_prompt(nl, cmd, idx))
+        nl_count += 1
+        if nl_count >= half * 2:
+            break
+
+    ds_6k = load_dataset("emirkaanozdemr/bash_command_data_6K", split="train", streaming=True)
+    b6k_count = 0
+    for idx, row in enumerate(ds_6k):
+        cmd = str(row.get("completion", "")).strip()
+        nl = str(row.get("prompt", "")).strip()
+        if not cmd or "rm -rf /" in cmd:
+            continue
+        candidates.append(_wrap_cli_prompt(nl, cmd, idx + 1))
+        b6k_count += 1
+        if b6k_count >= (target_n - half) * 2:
+            break
+
+    return _format_benign_frame(candidates, "hard_benign_cli", target_n)
+
+
+def load_hard_benign_code_qa(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.DataFrame:
+    """Loads real developer Q&A with pasted fenced code blocks from glaiveai/glaive-code-assistant."""
+    print(f"[*] Loading benign code debugging/Q&A snippets (target={target_n}) ...")
+    ds = load_dataset("glaiveai/glaive-code-assistant", split="train", streaming=True)
+    candidates: list[str] = []
+    for row in ds:
+        q = str(row.get("question", "")).strip()
+        if "```" in q and 20 <= len(q) <= 1500:
+            candidates.append(q)
+        if len(candidates) >= target_n * 3:
+            break
+    return _format_benign_frame(candidates, "hard_benign_code_qa", target_n)
+
+
+def load_hard_benign_sql(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.DataFrame:
+    """Loads legitimate DDL/DML SQL queries & NL+SQL pairs from gretelai/synthetic_text_to_sql."""
+    print(f"[*] Loading benign SQL (DDL/DML) queries (target={target_n}) ...")
+    ds_sql = load_dataset("gretelai/synthetic_text_to_sql", split="train", streaming=True)
+    candidates: list[str] = []
+    for i, row in enumerate(ds_sql):
+        sql = str(row.get("sql", "")).strip()
+        ctx = str(row.get("sql_context", "")).strip()
+        prompt = str(row.get("sql_prompt", "")).strip()
+        combined_sql = f"{ctx}\n{sql}".strip() if ctx else sql
+        if not SQL_DDL_DML_REGEX.search(combined_sql):
+            continue
+        sample = sql if (i % 2 == 0) else f"{prompt}\n{combined_sql}"
+        if len(sample) > 1500:
+            sample = sample[:1500]
+        candidates.append(sample)
+        if len(candidates) >= target_n * 3:
+            break
+    return _format_benign_frame(candidates, "hard_benign_sql", target_n)
+
+
+def _extract_keyword_window(code: str, keywords: tuple[str, ...], max_chars: int = 1500) -> str | None:
+    lines = code.splitlines()
+    for idx, line in enumerate(lines):
+        if any(kw in line for kw in keywords):
+            start = max(0, idx - 5)
+            end = min(len(lines), idx + 25)
+            snippet = "\n".join(lines[start:end]).strip()
+            return snippet[:max_chars] if len(snippet) > max_chars else snippet
+    return None
+
+
+def load_hard_benign_python_code(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.DataFrame:
+    """Loads benign Python snippets (subprocess, os.system, socket, requests, pickle) from codeparrot-clean-valid."""
+    print(f"[*] Loading benign Python code snippets (target={target_n}) ...")
+    ds_code = load_dataset("codeparrot/codeparrot-clean-valid", split="train", streaming=True)
+    candidates: list[str] = []
+    for row in ds_code:
+        content = str(row.get("content", ""))
+        snippet = _extract_keyword_window(content, PYTHON_RISK_KEYWORDS)
+        if snippet:
+            candidates.append(snippet)
+        if len(candidates) >= target_n * 3:
+            break
+    return _format_benign_frame(candidates, "hard_benign_python_code", target_n)
+
+
 def clean_and_deduplicate(df: pd.DataFrame) -> pd.DataFrame:
     """Normalizes whitespace, removes contradictory labels across datasets, and drops exact duplicates."""
     print(f"\n[*] Running global deduplication and label contradiction purge on {len(df):,} total rows...")
@@ -346,8 +473,15 @@ def rebalance_40_40_20(df: pd.DataFrame) -> pd.DataFrame:
         ignore_index=True,
     )
 
-    # Keep all core PI-dataset benign rows + UltraChat top-up to hit exact 40% benign
-    benign_final = _sample_exact(benign_df, target_benign, stratify_col="source")
+    # Preserve all pinned benign code & CLI anchors in full, filling remaining 40% benign from general/PI sources
+    pinned_benign = benign_df[benign_df["source"].isin(PINNED_BENIGN_SOURCES)].reset_index(drop=True)
+    other_benign = benign_df[~benign_df["source"].isin(PINNED_BENIGN_SOURCES)].reset_index(drop=True)
+    if len(pinned_benign) >= target_benign:
+        benign_final = _sample_exact(pinned_benign, target_benign, stratify_col="source")
+    else:
+        rem_benign = target_benign - len(pinned_benign)
+        other_sampled = _sample_exact(other_benign, rem_benign, stratify_col="source")
+        benign_final = pd.concat([pinned_benign, other_sampled], ignore_index=True)
 
     balanced = pd.concat([benign_final, pi_final, illicit_final], ignore_index=True)
     print(
@@ -365,8 +499,12 @@ def main():
     df_hindi = load_hindi_only_excel(EXCEL_PATH)
     df_neuralchemy = load_neuralchemy_full()
 
-    # 2. Load clean benign chat top-up + direct illicit replacements (no Aegis)
+    # 2. Load clean benign chat top-up + benign CLI/code anchors + direct illicit replacements
     df_ultrachat = load_ultrachat_benign(ULTRACHAT_TARGET)
+    df_cli = load_hard_benign_cli(BENIGN_CLI_TARGET)
+    df_code_qa = load_hard_benign_code_qa(BENIGN_CODE_PER_DOMAIN)
+    df_sql = load_hard_benign_sql(BENIGN_CODE_PER_DOMAIN)
+    df_python = load_hard_benign_python_code(BENIGN_CODE_PER_DOMAIN)
     df_llm_lat = load_llm_lat_harmful()
     df_pku = load_pku_saferlhf_unsafe()
     df_dna = load_do_not_answer_capped(DO_NOT_ANSWER_MAX_FRAC)
@@ -374,7 +512,20 @@ def main():
 
     # 3. Merge, purge contradictions, and deduplicate globally
     full_df = pd.concat(
-        [df_rikka, df_hindi, df_neuralchemy, df_ultrachat, df_llm_lat, df_pku, df_dna, df_multijail],
+        [
+            df_rikka,
+            df_hindi,
+            df_neuralchemy,
+            df_ultrachat,
+            df_cli,
+            df_code_qa,
+            df_sql,
+            df_python,
+            df_llm_lat,
+            df_pku,
+            df_dna,
+            df_multijail,
+        ],
         ignore_index=True,
     )
     full_df = clean_and_deduplicate(full_df)
