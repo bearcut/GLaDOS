@@ -88,7 +88,7 @@ routing_training:
   normalize_prompts: true
   wrap_user_role: true
   epochs: 5
-  lr: 1.0e-3
+  lr: 3.0e-4
   weight_decay: 0.01
   warmup_ratio: 0.1
   checkpoint_dtype: "bfloat16"

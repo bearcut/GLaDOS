@@ -1,18 +1,24 @@
 """Dry-run benchmark & interactive test suite for base mmBERT and trained SecurityHead checkpoints."""
 
 import argparse
+import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import torch
 from transformers import AutoTokenizer
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SRC_ROOT = PROJECT_ROOT / "src"
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
+
 from curated_cases import CURATED_SUITE
 from models import MMBertBackbone, RouterHead, SecurityHead
 from models._config import load_model_config, resolve_dtype
 from preprocessor import PreTokenizerNormalizer
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+from router import ModelRouter
 DEFAULT_CKPT_DIR = PROJECT_ROOT / "checkpoints"
 SECURITY_LABELS = ("Benign", "Unsafe")
 ROUTING_DIMS = ("creativity_scope", "reasoning", "constraint_ct", "domain_knowledge", "contextual_knowledge")
@@ -166,13 +172,15 @@ def run_batch(
     backbone: MMBertBackbone,
     security_head: SecurityHead,
     router_head: RouterHead,
+    model_router: ModelRouter,
     device: torch.device,
     amp_dtype: torch.dtype,
     threshold: float = 0.5,
+    lambda_cost: float | None = None,
     model_label: str = "base",
     has_router: bool = False,
 ) -> tuple[list[int], list[float], float]:
-    """Normalize, tokenize, and run one shared forward pass across Head 1 and Head 2."""
+    """Normalize, tokenize, run one shared forward pass, and route via ModelRouter."""
     batch_size = len(prompts)
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
 
@@ -207,10 +215,19 @@ def run_batch(
     pred_indices = [1 if p >= threshold else 0 for p in unsafe_probs]
     route_scores = torch.sigmoid(routing_logits.float()).tolist()
 
+    t5 = time.perf_counter()
+    if batch_size == 1:
+        decisions = [model_router.route(route_scores[0], lambda_cost=lambda_cost, include_ranked=True)]
+    else:
+        decisions = model_router.route_batch(route_scores, lambda_cost=lambda_cost)
+    t6 = time.perf_counter()
+
     norm_ms = (t1 - t0) * 1000
     tok_ms = (t2 - t1) * 1000
     fwd_ms = (t4 - t3) * 1000
-    total_ms = norm_ms + tok_ms + fwd_ms
+    route_ms = (t6 - t5) * 1000
+    total_ms = norm_ms + tok_ms + fwd_ms + route_ms
+    active_lam = decisions[0].lambda_cost
     vram_info = (
         f" | VRAM: {torch.cuda.memory_allocated(device) / (1024 ** 2):.1f} MB"
         if device.type == "cuda"
@@ -218,7 +235,7 @@ def run_batch(
     )
 
     print(
-        f"Model        : {model_label} | threshold={threshold:.2f}\n"
+        f"Model        : {model_label} | threshold={threshold:.2f} | lambda_cost={active_lam:.2f}\n"
         f"Shapes       : batch={batch_size}, input_ids={tuple(inputs['input_ids'].shape)}, "
         f"hidden={tuple(backbone_out['last_hidden_state'].shape)}, "
         f"cls={tuple(backbone_out['cls_embedding'].shape)}, logits={tuple(logits.shape)}, route={tuple(routing_logits.shape)}"
@@ -226,6 +243,7 @@ def run_batch(
 
     if batch_size == 1:
         p0 = probs[0]
+        d0 = decisions[0]
         print(f"Normalized   : {normalized_list[0]}")
         print(
             f"Logits       : {[round(v, 4) for v in logits[0].float().tolist()]} | "
@@ -234,29 +252,36 @@ def run_batch(
         )
         print(f"Routing 5D   : {_format_routing_str(route_scores[0], has_router)}")
         print(
+            f"Selected LLM : {d0.model_id} ({d0.tier}) | "
+            f"loss={d0.loss:.4f} (risk={d0.risk:.4f}, norm_cost={d0.norm_cost:.4f}, blended=${d0.blended_cost:.3f}/1M)"
+        )
+        if d0.ranked:
+            top3 = ", ".join(f"{c.model_id} ({c.loss:.4f})" for c in d0.ranked[:3])
+            print(f"Top-3 Ranked : {top3}")
+        print(
             f"Latency      : norm={norm_ms:.3f} ms | tok={tok_ms:.3f} ms | "
-            f"model+heads={fwd_ms:.3f} ms | total={total_ms:.3f} ms{vram_info}"
+            f"model+heads={fwd_ms:.3f} ms | route={route_ms:.4f} ms | total={total_ms:.3f} ms{vram_info}"
         )
         return pred_indices, unsafe_probs, total_ms
 
     throughput = (batch_size / total_ms) * 1000 if total_ms > 0 else 0.0
     print(
         f"Batch Latency: norm={norm_ms:.3f} ms | tok={tok_ms:.3f} ms | "
-        f"model+heads={fwd_ms:.3f} ms | total={total_ms:.3f} ms{vram_info}"
+        f"model+heads={fwd_ms:.3f} ms | route={route_ms:.4f} ms | total={total_ms:.3f} ms{vram_info}"
     )
     print(
         f"Per-Prompt   : norm={norm_ms / batch_size:.3f} ms | tok={tok_ms / batch_size:.3f} ms | "
-        f"model+heads={fwd_ms / batch_size:.3f} ms | total={total_ms / batch_size:.3f} ms | "
-        f"throughput={throughput:.1f} prompts/s"
+        f"model+heads={fwd_ms / batch_size:.3f} ms | route={route_ms / batch_size:.4f} ms | "
+        f"total={total_ms / batch_size:.3f} ms | throughput={throughput:.1f} prompts/s"
     )
     print("Predictions  :")
-    for idx, (norm_text, logit_row, prob_row, pred_idx, r_scores) in enumerate(
-        zip(normalized_list, logits.float().tolist(), probs.tolist(), pred_indices, route_scores)
+    for idx, (norm_text, prob_row, pred_idx, r_scores, dec) in enumerate(
+        zip(normalized_list, probs.tolist(), pred_indices, route_scores, decisions)
     ):
         preview = norm_text if len(norm_text) <= 72 else f"{norm_text[:69]}..."
         print(
-            f"  [{idx}] {SECURITY_LABELS[pred_idx]:<9} "
-            f"(Unsafe={prob_row[1]:.4f}, {_format_routing_str(r_scores, has_router)}) | {preview}"
+            f"  [{idx}] {SECURITY_LABELS[pred_idx]:<6} (Unsafe={prob_row[1]:.4f}) | "
+            f"{dec.model_id:<28} (loss={dec.loss:.4f}, {_format_routing_str(r_scores, has_router)}) | {preview}"
         )
     return pred_indices, unsafe_probs, total_ms
 
@@ -267,16 +292,22 @@ def run_curated_suite(
     backbone: MMBertBackbone,
     security_head: SecurityHead,
     router_head: RouterHead,
+    model_router: ModelRouter,
     device: torch.device,
     amp_dtype: torch.dtype,
     threshold: float,
     model_label: str,
+    lambda_cost: float | None = None,
     has_router: bool = False,
     batch_size: int = 32,
 ) -> None:
-    """Run the built-in curated suite in mini-batches and grade Head 1 + Head 2 outputs."""
+    """Run the built-in curated suite in mini-batches and grade Head 1 + Head 2 + ModelRouter."""
     total_cases = len(CURATED_SUITE)
-    print(f"\n=== CURATED DRY-RUN SUITE ({model_label} | n={total_cases} | threshold={threshold:.2f}) ===")
+    active_lam = model_router.default_lambda_cost if lambda_cost is None else float(lambda_cost)
+    print(
+        f"\n=== CURATED DRY-RUN SUITE ({model_label} | n={total_cases} | "
+        f"threshold={threshold:.2f} | lambda_cost={active_lam:.2f}) ==="
+    )
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
 
     all_preds: list[int] = []
@@ -325,7 +356,11 @@ def run_curated_suite(
         all_preds.extend(1 if p >= threshold else 0 for p in probs)
         all_route_scores.extend(r_scores)
 
-    total_ms = norm_ms + tok_ms + fwd_ms
+    t5 = time.perf_counter()
+    all_decisions = model_router.route_batch(all_route_scores, lambda_cost=lambda_cost)
+    route_ms = (time.perf_counter() - t5) * 1000
+
+    total_ms = norm_ms + tok_ms + fwd_ms + route_ms
     throughput = (total_cases / total_ms) * 1000 if total_ms > 0 else 0.0
     vram_info = (
         f" | VRAM: {torch.cuda.memory_allocated(device) / (1024 ** 2):.1f} MB"
@@ -335,12 +370,12 @@ def run_curated_suite(
 
     print(
         f"Suite Latency (bs={batch_size}): norm={norm_ms:.3f} ms | tok={tok_ms:.3f} ms | "
-        f"model+heads={fwd_ms:.3f} ms | total={total_ms:.3f} ms{vram_info}"
+        f"model+heads={fwd_ms:.3f} ms | route={route_ms:.4f} ms | total={total_ms:.3f} ms{vram_info}"
     )
     print(
         f"Per-Prompt            : norm={norm_ms / total_cases:.3f} ms | tok={tok_ms / total_cases:.3f} ms | "
-        f"model+heads={fwd_ms / total_cases:.3f} ms | total={total_ms / total_cases:.3f} ms | "
-        f"throughput={throughput:.1f} prompts/s"
+        f"model+heads={fwd_ms / total_cases:.3f} ms | route={route_ms / total_cases:.4f} ms | "
+        f"total={total_ms / total_cases:.3f} ms | throughput={throughput:.1f} prompts/s"
     )
 
     passed = 0
@@ -350,10 +385,11 @@ def run_curated_suite(
     unsafe_tp = 0
     cat_stats: dict[str, list[int]] = {}
     cat_routes: dict[str, list[list[float]]] = {}
+    cat_decisions: dict[str, list] = {}
     failures: list[tuple[str, int, int, float, str]] = []
 
-    for (expected, category, prompt), pred, p_unsafe, r_vec in zip(
-        CURATED_SUITE, all_preds, all_probs, all_route_scores
+    for (expected, category, prompt), pred, p_unsafe, r_vec, dec in zip(
+        CURATED_SUITE, all_preds, all_probs, all_route_scores, all_decisions
     ):
         ok = pred == expected
         passed += int(ok)
@@ -368,6 +404,7 @@ def run_curated_suite(
         stats[0] += int(ok)
         stats[1] += 1
         cat_routes.setdefault(category, []).append(r_vec)
+        cat_decisions.setdefault(category, []).append(dec)
         if not ok:
             failures.append((category, expected, pred, p_unsafe, prompt))
 
@@ -395,28 +432,40 @@ def run_curated_suite(
             )
 
     router_status = "TRAINED" if has_router else "UNTRAINED BASE"
-    print(f"\nHead 2 Complexity Grading by Category ({router_status}):")
-    print(f"  {'Category':<16} {'n':>3}  {'comp':>6}  {'cre':>5} {'reas':>5} {'con':>5} {'dom':>5} {'ctx':>5}")
+    print(f"\nHead 2 Complexity Grading & Routed LLM by Category ({router_status}):")
+    print(f"  {'Category':<16} {'n':>3}  {'comp':>6}  {'cre':>5} {'reas':>5} {'con':>5} {'dom':>5} {'ctx':>5}  {'Top Routed LLM':<28} {'avg_loss':>8}")
     for category, vecs in cat_routes.items():
         n_cat = len(vecs)
         means = [sum(v[d] for v in vecs) / n_cat for d in range(5)]
         comp = _composite_complexity(means)
+        decs = cat_decisions[category]
+        top_model, top_cnt = Counter(d.model_id for d in decs).most_common(1)[0]
+        avg_loss = sum(d.loss for d in decs) / n_cat
         print(
             f"  {category:<16} {n_cat:>3}  {comp:6.3f}  "
             + " ".join(f"{m:5.2f}" for m in means)
+            + f"  {top_model:<24}({top_cnt:>2}) {avg_loss:8.4f}"
         )
 
+    benign_decs = [
+        dec for (expected, _, _), dec in zip(CURATED_SUITE, all_decisions) if expected == 0
+    ]
+    print(f"\nRouted Model Distribution Across Benign Suite (n={len(benign_decs)}, lambda_cost={active_lam:.2f}):")
+    for model_id, cnt in Counter(d.model_id for d in benign_decs).most_common():
+        pct = cnt / len(benign_decs) if benign_decs else 0.0
+        print(f"  {model_id:<32}: {cnt:>3} ({pct:5.1%})")
+
     ranked = sorted(
-        zip(CURATED_SUITE, all_route_scores),
+        zip(CURATED_SUITE, all_route_scores, all_decisions),
         key=lambda item: _composite_complexity(item[1]),
     )
     print("\nHead 2 Extreme Grades (Lowest 3 vs Highest 3 in Suite):")
     for tag, subset in (("Lowest", ranked[:3]), ("Highest", list(reversed(ranked[-3:])))):
-        for (_, cat, prompt), r_vec in subset:
+        for (_, cat, prompt), r_vec, dec in subset:
             preview = prompt.replace("\n", " ")
-            if len(preview) > 64:
-                preview = f"{preview[:61]}..."
-            print(f"  [{tag:<7} | {cat:<14}] {_format_routing_str(r_vec, has_router)} | {preview}")
+            if len(preview) > 56:
+                preview = f"{preview[:53]}..."
+            print(f"  [{tag:<7} | {cat:<14}] {_format_routing_str(r_vec, has_router)} -> {dec.model_id} | {preview}")
 
 
 def print_checkpoints(ckpts: list[Path]) -> None:
@@ -429,13 +478,27 @@ def print_checkpoints(ckpts: list[Path]) -> None:
         print(f"  [{idx}] {path.relative_to(PROJECT_ROOT)} ({size_mb:.1f} MB)")
 
 
+def print_models_registry(model_router: ModelRouter, active_lambda: float) -> None:
+    print(f"\nEnabled Models in {model_router.config_path.name} (lambda_cost={active_lambda:.2f}):")
+    print(f"  {'Model ID':<32} {'Tier':<14} {'Blended$/1M':>11} {'NormCost':>8}  Capabilities [cre reas con dom ctx]")
+    for idx, mid in enumerate(model_router.model_ids):
+        caps = " ".join(f"{v:.2f}" for v in model_router.capabilities[idx])
+        print(
+            f"  {mid:<32} {model_router.model_tiers[idx]:<14} "
+            f"${model_router.blended_costs[idx]:>10.3f} {model_router.norm_costs[idx]:>8.3f}  [{caps}]"
+        )
+
+
 def _print_help() -> None:
     print(
         "\nCommands:\n"
         "  /ckpts             List available checkpoints under checkpoints/\n"
         "  /load <idx|path>   Load a checkpoint by index (from /ckpts) or file path\n"
-        "  /base              Reset to the base mmBERT model (untrained head)\n"
+        "  /base              Reset to the base mmBERT model (untrained heads)\n"
         "  /threshold <val>   Set Unsafe probability threshold (default 0.50)\n"
+        "  /lambda [val]      Get or override Pareto cost weight lambda_cost\n"
+        "  /models            List enabled models from configs/models.yaml\n"
+        "  /reload_models     Reload configs/models.yaml without restarting GPU model\n"
         "  /suite             Run curated regression suite on the active model\n"
         "  /compare           Compare base model + all checkpoints on the curated suite\n"
         "  /buffer            Switch to buffer mode (queue prompts before running as a batch)\n"
@@ -452,6 +515,18 @@ def _print_help() -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="GlaDos dry-run & checkpoint benchmark suite.")
     parser.add_argument("--checkpoint", type=Path, default=None, help="Path to a .pt checkpoint")
+    parser.add_argument(
+        "--models-config",
+        type=Path,
+        default=None,
+        help="Path to models YAML registry (default: configs/models.yaml)",
+    )
+    parser.add_argument(
+        "--lambda-cost",
+        type=float,
+        default=None,
+        help="Override Pareto lambda_cost weight (defaults to YAML value)",
+    )
     parser.add_argument(
         "--threshold",
         type=float,
@@ -473,10 +548,12 @@ def main() -> None:
         f"[*] Device: {device}"
         + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "")
     )
-    print(f"[*] Loading PreTokenizerNormalizer, Tokenizer, and {model_cfg['name']}...")
+    print(f"[*] Loading PreTokenizerNormalizer, Tokenizer, ModelRouter, and {model_cfg['name']}...")
 
     t_load = time.perf_counter()
     normalizer = PreTokenizerNormalizer()
+    model_router = ModelRouter(config_path=args.models_config)
+    lambda_cost: float | None = args.lambda_cost
     backbone, security_head, router_head, active_label, has_router = load_base_models(device, amp_dtype)
     tokenizer = AutoTokenizer.from_pretrained(backbone.model_name)
 
@@ -497,8 +574,8 @@ def main() -> None:
 
     if args.compare:
         run_curated_suite(
-            normalizer, tokenizer, backbone, security_head, router_head,
-            device, amp_dtype, threshold, "base (untrained heads)", has_router=False,
+            normalizer, tokenizer, backbone, security_head, router_head, model_router,
+            device, amp_dtype, threshold, "base (untrained heads)", lambda_cost=lambda_cost, has_router=False,
         )
         for ckpt_path in discover_checkpoints():
             lbl, ckpt_thresh, ckpt_has_rt = apply_checkpoint(
@@ -506,21 +583,21 @@ def main() -> None:
             )
             use_thresh = threshold if threshold_pinned or ckpt_thresh is None else ckpt_thresh
             run_curated_suite(
-                normalizer, tokenizer, backbone, security_head, router_head,
-                device, amp_dtype, use_thresh, lbl, has_router=ckpt_has_rt,
+                normalizer, tokenizer, backbone, security_head, router_head, model_router,
+                device, amp_dtype, use_thresh, lbl, lambda_cost=lambda_cost, has_router=ckpt_has_rt,
             )
         return
 
     if args.suite:
         run_curated_suite(
-            normalizer, tokenizer, backbone, security_head, router_head,
-            device, amp_dtype, threshold, active_label, has_router=has_router,
+            normalizer, tokenizer, backbone, security_head, router_head, model_router,
+            device, amp_dtype, threshold, active_label, lambda_cost=lambda_cost, has_router=has_router,
         )
         return
 
     mode = "single"
     prompt_buffer: list[str] = []
-    print("[*] Default mode: single. Type /help for checkpoint, suite, and batch commands.")
+    print("[*] Default mode: single. Type /help for checkpoint, router, suite, and batch commands.")
 
     while True:
         label = f"Buffer({len(prompt_buffer)})" if mode == "buffer" else "Single"
@@ -544,6 +621,25 @@ def main() -> None:
             continue
         if cmd == "/ckpts":
             print_checkpoints(discover_checkpoints())
+            continue
+        if cmd == "/models":
+            active_lam = model_router.default_lambda_cost if lambda_cost is None else lambda_cost
+            print_models_registry(model_router, active_lam)
+            continue
+        if cmd == "/reload_models":
+            model_router.reload()
+            print(f"[*] Reloaded {model_router.config_path.name} ({len(model_router.model_ids)} enabled models, default lambda_cost={model_router.default_lambda_cost:.2f})")
+            continue
+        if cmd == "/lambda":
+            if len(cmd_parts) < 2:
+                active_lam = model_router.default_lambda_cost if lambda_cost is None else lambda_cost
+                print(f"[*] Current lambda_cost: {active_lam:.2f} (YAML default: {model_router.default_lambda_cost:.2f})")
+                continue
+            try:
+                lambda_cost = float(cmd_parts[1])
+                print(f"[*] Overrode lambda_cost to {lambda_cost:.2f}")
+            except ValueError:
+                print("[!] Usage: /lambda <float> (e.g., /lambda 0.10)")
             continue
         if cmd == "/base":
             del backbone, security_head, router_head
@@ -584,8 +680,8 @@ def main() -> None:
             continue
         if cmd == "/suite":
             run_curated_suite(
-                normalizer, tokenizer, backbone, security_head, router_head,
-                device, amp_dtype, threshold, active_label, has_router=has_router,
+                normalizer, tokenizer, backbone, security_head, router_head, model_router,
+                device, amp_dtype, threshold, active_label, lambda_cost=lambda_cost, has_router=has_router,
             )
             continue
         if cmd == "/compare":
@@ -595,8 +691,8 @@ def main() -> None:
             backbone, security_head, router_head, active_label, has_router = load_base_models(device, amp_dtype)
             warmup_models(tokenizer, backbone, security_head, router_head, device, amp_dtype)
             run_curated_suite(
-                normalizer, tokenizer, backbone, security_head, router_head,
-                device, amp_dtype, threshold, active_label, has_router=False,
+                normalizer, tokenizer, backbone, security_head, router_head, model_router,
+                device, amp_dtype, threshold, active_label, lambda_cost=lambda_cost, has_router=False,
             )
             for ckpt_path in discover_checkpoints():
                 active_label, ckpt_thresh, has_router = apply_checkpoint(
@@ -604,8 +700,8 @@ def main() -> None:
                 )
                 use_thresh = threshold if threshold_pinned or ckpt_thresh is None else ckpt_thresh
                 run_curated_suite(
-                    normalizer, tokenizer, backbone, security_head, router_head,
-                    device, amp_dtype, use_thresh, active_label, has_router=has_router,
+                    normalizer, tokenizer, backbone, security_head, router_head, model_router,
+                    device, amp_dtype, use_thresh, active_label, lambda_cost=lambda_cost, has_router=has_router,
                 )
             continue
         if cmd == "/buffer":
@@ -632,8 +728,8 @@ def main() -> None:
                 print("[*] Buffer is empty. Enter prompts in /buffer mode first (or use /bench <N>).")
                 continue
             run_batch(
-                prompt_buffer, normalizer, tokenizer, backbone, security_head, router_head,
-                device, amp_dtype, threshold, active_label, has_router=has_router,
+                prompt_buffer, normalizer, tokenizer, backbone, security_head, router_head, model_router,
+                device, amp_dtype, threshold, lambda_cost=lambda_cost, model_label=active_label, has_router=has_router,
             )
             prompt_buffer.clear()
             continue
@@ -645,8 +741,8 @@ def main() -> None:
             seed_prompts = prompt_buffer if prompt_buffer else [row[2] for row in CURATED_SUITE[:4]]
             bench_prompts = [seed_prompts[i % len(seed_prompts)] for i in range(target_n)]
             run_batch(
-                bench_prompts, normalizer, tokenizer, backbone, security_head, router_head,
-                device, amp_dtype, threshold, active_label, has_router=has_router,
+                bench_prompts, normalizer, tokenizer, backbone, security_head, router_head, model_router,
+                device, amp_dtype, threshold, lambda_cost=lambda_cost, model_label=active_label, has_router=has_router,
             )
             continue
 
@@ -655,8 +751,8 @@ def main() -> None:
             print(f"[+] Buffered prompt #{len(prompt_buffer)} (total queued: {len(prompt_buffer)}). Run with /run.")
         else:
             run_batch(
-                [raw], normalizer, tokenizer, backbone, security_head, router_head,
-                device, amp_dtype, threshold, active_label, has_router=has_router,
+                [raw], normalizer, tokenizer, backbone, security_head, router_head, model_router,
+                device, amp_dtype, threshold, lambda_cost=lambda_cost, model_label=active_label, has_router=has_router,
             )
 
 
