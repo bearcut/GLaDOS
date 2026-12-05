@@ -11,7 +11,14 @@ model:
   heads:
     num_security_classes: 2          # 0: Benign, 1: Unsafe (Prompt Injection / Direct Illicit)
     security_bottleneck_size: 256    # Bottleneck MLP hidden width for Head 1
-    num_routing_classes: 3           # 0: Trivial, 1: Fast LLM, 2: Deep Reasoning LLM
+    num_routing_outputs: 5           # 5D continuous complexity regression in [0.0, 1.0]
+    routing_bottleneck_size: 256     # Bottleneck MLP hidden width for Head 2 (768 -> 256 -> 5)
+    routing_dimensions:
+      - creativity_scope
+      - reasoning
+      - constraint_ct
+      - domain_knowledge
+      - contextual_knowledge
     num_pii_classes: 7               # 0: O, 1: B-API_KEY, 2: I-API_KEY, 3: B-EMAIL, 4: I-EMAIL, 5: B-PAN, 6: I-PAN
 
 # 2. Pre-Tokenizer Normalizer Settings (< 0.25 ms budget)
@@ -65,6 +72,32 @@ training:
   checkpoint_prompt_timeout: 5.0     # Seconds to wait for manual y/n save decision after each epoch (0 = auto)
 
   # Paths (relative to project root)
-  train_parquet: "src/training/security/train.parquet"
-  test_parquet: "src/training/security/test.parquet"
-  checkpoint_dir: "checkpoints/head1_security"
+  train_parquet: "training/security/train.parquet"
+  test_parquet: "training/security/test.parquet"
+  checkpoint_dir: "../checkpoints/head1_security"
+
+# 4. Head 2 (5D Complexity Routing) Training Settings (frozen Head 1 backbone)
+routing_training:
+  seed: 42
+  val_split: 0.1
+  max_length: 512
+  batch_size: 32
+  grad_accum_steps: 1
+  num_workers: 2
+  max_grad_norm: 1.0
+  normalize_prompts: true
+  wrap_user_role: true
+  epochs: 5
+  lr: 3.0e-4
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  checkpoint_dtype: "bfloat16"
+  checkpoint_prompt_timeout: 5.0
+  head1_checkpoint_dir: "checkpoints/head1_security"
+  head1_checkpoint: null             # Specific filename/path inside head1_checkpoint_dir (or null to choose)
+  checkpoint_dir: "checkpoints/head2_routing"
+
+data:
+  routing_train_path: "src/training/routing/train.parquet"
+  routing_test_path: "src/training/routing/test.parquet"
+  routing_calibration_path: "src/training/routing/calibration_routellm.parquet"
