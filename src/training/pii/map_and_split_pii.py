@@ -297,16 +297,26 @@ def apply_mapping_and_split(
 
     # Multi-label aware stratification: group by source + rarest target label present in the row.
     strat_keys: list[str] = []
+    primaries: list[str] = []
     for r in mapped_rows:
         present = {sp["label"] for sp in r["spans"]}
         if not present:
             primary = "CLEAN_O"
         else:
             primary = min(present, key=lambda lbl: (row_label_presence[lbl], lbl))
+        primaries.append(primary)
         strat_keys.append(f"{r['source']}::{primary}")
 
+    # Multi-stage singleton fallback so train_test_split never sees a class of size < 2:
+    # 1) source::primary -> primary  2) primary -> __RARE__  3) __RARE__ (if count < 2) -> most common stratum
     key_counts = Counter(strat_keys)
-    safe_strat_keys = [k if key_counts[k] >= 2 else r["source"] for k, r in zip(strat_keys, mapped_rows)]
+    safe_strat_keys = [k if key_counts[k] >= 2 else pri for k, pri in zip(strat_keys, primaries)]
+    safe_counts = Counter(safe_strat_keys)
+    safe_strat_keys = [k if safe_counts[k] >= 2 else "__RARE__" for k in safe_strat_keys]
+    final_counts = Counter(safe_strat_keys)
+    if final_counts.get("__RARE__", 0) == 1:
+        top_key = final_counts.most_common(1)[0][0]
+        safe_strat_keys = [top_key if k == "__RARE__" else k for k in safe_strat_keys]
 
     indices = list(range(len(mapped_rows)))
     tr_idx, te_idx = train_test_split(
