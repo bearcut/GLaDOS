@@ -131,10 +131,8 @@ pii_training:
   max_entity_weight: 3.0
   checkpoint_dtype: "bfloat16"
   checkpoint_prompt_timeout: 5.0
-  base_checkpoint_dirs:
-    - "checkpoints/head2_routing"
-    - "checkpoints/head1_security"
-  base_checkpoint: null              # Specific index, filename, or path (null -> prompt/latest)
+  head2_checkpoint_dir: "checkpoints/head2_routing"
+  head2_checkpoint: null             # Specific filename/index inside head2_checkpoint_dir (or null to choose)
   checkpoint_dir: "checkpoints/head3_pii"
 
 data:

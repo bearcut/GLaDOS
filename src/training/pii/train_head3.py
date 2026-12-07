@@ -58,19 +58,11 @@ def resolve_repo_path(path_str: str | Path) -> Path:
     return p if p.is_absolute() else (REPO_ROOT / p)
 
 
-def discover_base_checkpoints(ckpt_dirs: list[Path]) -> list[Path]:
-    """List candidate Head 2 / Head 1 .pt checkpoints ordered per configured directory (newest first)."""
-    found: list[Path] = []
-    seen: set[Path] = set()
-    for d in ckpt_dirs:
-        if not d.exists():
-            continue
-        for p in sorted(d.rglob("*.pt"), key=lambda x: x.stat().st_mtime, reverse=True):
-            resolved = p.resolve()
-            if resolved not in seen:
-                seen.add(resolved)
-                found.append(p)
-    return found
+def discover_head2_checkpoints(ckpt_dir: Path) -> list[Path]:
+    """List candidate Head 2 routing .pt checkpoints inside the routing folder (newest first)."""
+    if not ckpt_dir.exists():
+        return []
+    return sorted(ckpt_dir.rglob("*.pt"), key=lambda x: x.stat().st_mtime, reverse=True)
 
 
 def _display_ckpt_label(path: Path) -> str:
@@ -80,43 +72,52 @@ def _display_ckpt_label(path: Path) -> str:
         return str(path)
 
 
-def select_base_checkpoint(
-    ckpt_dirs: list[Path],
+def _is_within_dir(path: Path, parent_dir: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent_dir.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def select_head2_checkpoint(
+    ckpt_dir: Path,
     selector: str | None = None,
     timeout: float = 15.0,
 ) -> Path:
-    """Resolve a Head 1 or Head 2 checkpoint by path, filename, index, or interactive prompt."""
-    available = discover_base_checkpoints(ckpt_dirs)
+    """Resolve a Head 2 routing checkpoint strictly inside `ckpt_dir` by index, filename, or interactive prompt."""
+    available = discover_head2_checkpoints(ckpt_dir)
 
     if selector is not None:
         sel = selector.strip()
         if sel.isdigit() and int(sel) < len(available):
             return available[int(sel)]
-        for d in ckpt_dirs:
-            candidate = d / sel
-            if candidate.exists():
-                return candidate
+        candidate = ckpt_dir / sel
+        if candidate.exists():
+            return candidate
         direct = resolve_repo_path(sel)
         if direct.exists():
+            if not _is_within_dir(direct, ckpt_dir):
+                raise ValueError(
+                    f"Head 3 training can only load checkpoints from routing folder {ckpt_dir}; got {direct}"
+                )
             return direct
-        searched = ", ".join(str(d) for d in ckpt_dirs)
-        raise FileNotFoundError(f"Could not find base checkpoint {selector!r} in [{searched}]")
+        raise FileNotFoundError(f"Could not find Head 2 checkpoint {selector!r} in {ckpt_dir}")
 
     if not available:
-        searched = ", ".join(str(d) for d in ckpt_dirs)
-        raise FileNotFoundError(f"No .pt checkpoints found in [{searched}]")
+        raise FileNotFoundError(f"No Head 2 .pt checkpoints found in {ckpt_dir}")
 
-    print("\nAvailable base checkpoints (Head 2 / Head 1):")
+    print(f"\nAvailable Head 2 routing checkpoints in {ckpt_dir}:")
     for idx, p in enumerate(available):
         size_mb = p.stat().st_size / (1024 ** 2)
         print(f"  [{idx}] {_display_ckpt_label(p)} ({size_mb:.1f} MB)")
 
     if len(available) == 1 or not sys.stdin.isatty():
-        print(f"[*] Selecting base checkpoint [0]: {_display_ckpt_label(available[0])}")
+        print(f"[*] Selecting Head 2 checkpoint [0]: {_display_ckpt_label(available[0])}")
         return available[0]
 
     print(
-        f"Select base checkpoint index [0-{len(available) - 1}] (Enter/timeout -> 0): ",
+        f"Select Head 2 checkpoint index [0-{len(available) - 1}] (Enter/timeout -> 0): ",
         end="",
         flush=True,
     )
@@ -130,14 +131,10 @@ def select_base_checkpoint(
         return available[0]
     if choice.isdigit() and 0 <= int(choice) < len(available):
         return available[int(choice)]
-    for d in ckpt_dirs:
-        candidate = d / choice
-        if candidate.exists():
-            return candidate
-    direct = resolve_repo_path(choice)
-    if direct.exists():
-        return direct
-    raise ValueError(f"Invalid checkpoint selection: {choice!r}")
+    candidate = ckpt_dir / choice
+    if candidate.exists():
+        return candidate
+    raise ValueError(f"Invalid checkpoint selection: {choice!r} (must be from {ckpt_dir})")
 
 
 def load_frozen_base_stack(
@@ -147,12 +144,16 @@ def load_frozen_base_stack(
     config_path: Path,
 ) -> tuple[MMBertBackbone, dict[str, Any], dict[str, Any]]:
     """
-    Load MMBertBackbone weights from either a Head 1 or Head 2 checkpoint,
-    freeze the entire backbone, and preserve existing head state dicts/metadata.
+    Load MMBertBackbone weights from a Head 2 routing checkpoint, freeze the entire
+    backbone, and preserve existing Head 1 + Head 2 state dicts/metadata.
     """
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     if "backbone_state_dict" not in ckpt:
         raise KeyError(f"Checkpoint {ckpt_path} does not contain 'backbone_state_dict'.")
+    if "router_head_state_dict" not in ckpt:
+        raise ValueError(
+            f"Checkpoint {ckpt_path} is not a Head 2 routing checkpoint (missing 'router_head_state_dict')."
+        )
 
     backbone = MMBertBackbone(dtype=amp_dtype, config_path=config_path)
     target_dtype = backbone.backbone.dtype
@@ -492,7 +493,7 @@ def save_unified_checkpoint(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train Head 3 (PII & Secrets NER) on frozen Head 1/Head 2 backbone.")
+    parser = argparse.ArgumentParser(description="Train Head 3 (PII & Secrets NER) on frozen Head 2 routing backbone.")
     parser.add_argument(
         "--config",
         type=Path,
@@ -503,9 +504,9 @@ def parse_args() -> argparse.Namespace:
         "--checkpoint",
         type=str,
         default=None,
-        help="Base Head 2 / Head 1 checkpoint index, filename, or file path",
+        help="Head 2 routing checkpoint index or filename inside head2_checkpoint_dir",
     )
-    parser.add_argument("--list-checkpoints", action="store_true", help="List available Head 2 / Head 1 checkpoints and exit")
+    parser.add_argument("--list-checkpoints", action="store_true", help="List available Head 2 routing checkpoints and exit")
     parser.add_argument("--epochs", type=int, default=None, help="Override pii_training.epochs")
     parser.add_argument("--batch-size", type=int, default=None, help="Override pii_training.batch_size")
     parser.add_argument("--lr", type=float, default=None, help="Override pii_training.lr")
@@ -532,12 +533,11 @@ def main() -> None:
     if args.val_split is not None:
         pii_cfg["val_split"] = args.val_split
 
-    raw_ckpt_dirs = pii_cfg.get("base_checkpoint_dirs") or ["checkpoints/head2_routing", "checkpoints/head1_security"]
-    base_ckpt_dirs = [resolve_repo_path(d) for d in raw_ckpt_dirs]
+    head2_ckpt_dir = resolve_repo_path(pii_cfg["head2_checkpoint_dir"])
 
     if args.list_checkpoints:
-        ckpts = discover_base_checkpoints(base_ckpt_dirs)
-        print(f"Found {len(ckpts)} base checkpoint(s):")
+        ckpts = discover_head2_checkpoints(head2_ckpt_dir)
+        print(f"Found {len(ckpts)} Head 2 routing checkpoint(s) in {head2_ckpt_dir}:")
         for i, p in enumerate(ckpts):
             print(f"  [{i}] {_display_ckpt_label(p)} ({p.stat().st_size / (1024 ** 2):.1f} MB)")
         return
@@ -548,8 +548,8 @@ def main() -> None:
     save_dtype = resolve_dtype(pii_cfg.get("checkpoint_dtype", "bfloat16"))
     print(f"[*] Device: {device}" + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else ""))
 
-    selector = args.checkpoint if args.checkpoint is not None else pii_cfg.get("base_checkpoint")
-    base_ckpt_path = select_base_checkpoint(base_ckpt_dirs, selector=selector)
+    selector = args.checkpoint if args.checkpoint is not None else pii_cfg.get("head2_checkpoint")
+    base_ckpt_path = select_head2_checkpoint(head2_ckpt_dir, selector=selector)
     backbone, preserved_state, base_meta = load_frozen_base_stack(
         ckpt_path=base_ckpt_path,
         device=device,
