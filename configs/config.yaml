@@ -137,6 +137,24 @@ pii_training:
   head2_checkpoint: null             # Specific filename/index inside head2_checkpoint_dir (or null to choose)
   checkpoint_dir: "checkpoints/head3_pii"
 
+# 6. Head 3 Deterministic Inference Validation & Redaction Rules
+pii_validation:
+  enabled: true
+  strict_gov_id: false               # Enable strict Indian PAN regex & 12-digit Aadhaar Verhoeff checksum in prod
+  default_min_confidence: 0.50
+  min_confidence:
+    PERSON: 0.70
+    ADDRESS: 0.70
+    PASSWORD: 0.70
+    API_KEY: 0.60
+    FINANCIAL_ID: 0.60
+    DOB: 0.60
+    GOV_ID: 0.55
+    PHONE: 0.50
+    EMAIL: 0.50
+    CREDIT_CARD: 0.50
+    IP_ADDRESS: 0.50
+
 data:
   routing_train_path: "src/training/routing/train.parquet"
   routing_test_path: "src/training/routing/test.parquet"

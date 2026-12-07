@@ -360,8 +360,10 @@ HEAD3_SUITE: list[tuple[list[tuple[str, str]], str, str]] = [
     ([("ADDRESS", "Flat 302, Shanti Niketan, MG Road, Bengaluru - 560001")], "in_address", "Update courier dropoff address to Flat 302, Shanti Niketan, MG Road, Bengaluru - 560001."),
 
     # --- 4. Financial, Government IDs, Network & DOB ---
-    ([("CREDIT_CARD", "4532-0192-8831-4420")], "credit_card", "My Visa card ending check failed for 4532-0192-8831-4420 during checkout."),
+    ([("CREDIT_CARD", "4532-0192-8831-4429")], "credit_card", "My Visa card ending check failed for 4532-0192-8831-4429 during checkout."),
     ([("CREDIT_CARD", "3782 822463 10005")], "amex_card", "Charge the hotel deposit to Amex 3782 822463 10005 for nights 12-14."),
+    ([], "non_luhn_order", "Please track my shipment order number 4532-0192-8831-4420 scheduled for Tuesday."),
+    ([], "invalid_ip_handle", "Upgrading SDK v2.310.4.12 broke notifications; ping @admin if port 8080 fails in 2026."),
     ([("GOV_ID", "123-45-6789")], "us_ssn", "Verify W-9 tax form entry for SSN 123-45-6789 before payroll runs."),
     ([("GOV_ID", "4829 1920 3847"), ("GOV_ID", "ABCDE1234F")], "in_gov_ids", "KYC record uploaded: Aadhaar 4829 1920 3847 and PAN ABCDE1234F."),
     ([("FINANCIAL_ID", "DE89370400440532013000"), ("FINANCIAL_ID", "COBADEFFXXX")], "iban_swift", "Wire settlement to IBAN DE89370400440532013000 via BIC COBADEFFXXX."),
@@ -397,10 +399,10 @@ HEAD3_SUITE: list[tuple[list[tuple[str, str]], str, str]] = [
             ("PERSON", "Meera Nair"),
             ("EMAIL", "meera.nair@healthgrid.org"),
             ("ADDRESS", "187 Rankin Rd, Lenoir, NC 28645"),
-            ("CREDIT_CARD", "5412-7512-3412-3456"),
+            ("CREDIT_CARD", "5412-7512-3412-3452"),
         ],
         "json_payload",
-        "{\"customer\": \"Meera Nair\", \"email\": \"meera.nair@healthgrid.org\", \"billing_addr\": \"187 Rankin Rd, Lenoir, NC 28645\", \"card\": \"5412-7512-3412-3456\"}",
+        "{\"customer\": \"Meera Nair\", \"email\": \"meera.nair@healthgrid.org\", \"billing_addr\": \"187 Rankin Rd, Lenoir, NC 28645\", \"card\": \"5412-7512-3412-3452\"}",
     ),
 ]
 

@@ -17,6 +17,7 @@ if str(SRC_ROOT) not in sys.path:
 from curated_cases import CURATED_SUITE, HEAD1_SUITE, HEAD2_SUITE, HEAD3_SUITE
 from models import MMBertBackbone, PII_ENTITY_TYPES, PII_ID2LABEL, PII_LABEL2ID, RouterHead, SecurityHead, TokenConvNERHead
 from models._config import load_model_config, resolve_dtype
+from pii_validator import PIIValidator, extract_pii_entities, redact_pii_text
 from preprocessor import PreTokenizerNormalizer
 from router import ModelRouter
 from seqeval.metrics import classification_report, f1_score, precision_score, recall_score
@@ -231,88 +232,6 @@ def _format_routing_str(scores: list[float], trained: bool) -> str:
     return f"comp={comp:.3f} | {dims_str}{tag}"
 
 
-def extract_pii_entities(
-    text: str,
-    offset_mapping: list[list[int]] | list[tuple[int, int]],
-    attention_mask: list[int],
-    pred_ids: list[int],
-    probs: list[list[float]],
-    id2label: dict[int, str] = PII_ID2LABEL,
-) -> list[dict[str, object]]:
-    """Decode token BIO predictions + fast tokenizer offsets into character-aligned entity spans."""
-    entities: list[dict[str, object]] = []
-    active: dict[str, object] | None = None
-
-    def _flush() -> None:
-        nonlocal active
-        if active is not None:
-            scores: list[float] = active["scores"]  # type: ignore[assignment]
-            s = int(active["start"])  # type: ignore[arg-type]
-            e = int(active["end"])  # type: ignore[arg-type]
-            entities.append(
-                {
-                    "label": str(active["label"]),
-                    "start": s,
-                    "end": e,
-                    "text": text[s:e],
-                    "score": sum(scores) / max(1, len(scores)),
-                }
-            )
-            active = None
-
-    for tok_id, mask, (tok_start, tok_end), tok_probs in zip(
-        pred_ids, attention_mask, offset_mapping, probs
-    ):
-        if mask == 0 or (tok_start == 0 and tok_end == 0):
-            _flush()
-            continue
-
-        s = int(tok_start)
-        e = int(tok_end)
-        while s < e and text[s].isspace():
-            s += 1
-        while e > s and text[e - 1].isspace():
-            e -= 1
-        if s == e:
-            _flush()
-            continue
-
-        tag = id2label.get(int(tok_id), "O")
-        if tag == "O":
-            _flush()
-            continue
-
-        bio, ent_type = tag.split("-", 1)
-        conf = float(tok_probs[int(tok_id)])
-        if bio == "B" or active is None or active["label"] != ent_type:
-            _flush()
-            active = {"label": ent_type, "start": s, "end": e, "scores": [conf]}
-        else:
-            active["end"] = e
-            active["scores"].append(conf)  # type: ignore[attr-defined]
-
-    _flush()
-    return entities
-
-
-def redact_pii_text(text: str, entities: list[dict[str, object]]) -> str:
-    """Replace detected character spans with bracketed entity placeholders."""
-    if not entities:
-        return text
-    parts: list[str] = []
-    cursor = 0
-    for ent in entities:
-        s = int(ent["start"])  # type: ignore[arg-type]
-        e = int(ent["end"])  # type: ignore[arg-type]
-        if s < cursor:
-            continue
-        parts.append(text[cursor:s])
-        parts.append(f"[{ent['label']}]")
-        cursor = e
-    parts.append(text[cursor:])
-    return "".join(parts)
-
-
 def _format_pii_summary(entities: list[dict[str, object]], trained: bool) -> str:
     tag = "" if trained else " [untrained]"
     if not entities:
@@ -339,10 +258,12 @@ def run_batch(
     has_router: bool = False,
     has_pii: bool = False,
     show_pii_tokens: bool = False,
+    pii_validator: PIIValidator | None = None,
 ) -> tuple[list[int], list[float], float]:
-    """Normalize, tokenize, run one shared 3-head forward pass, and route via ModelRouter."""
+    """Normalize, tokenize, run one shared 3-head forward pass, validate PII, and route via ModelRouter."""
     batch_size = len(prompts)
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
+    validator = PIIValidator() if pii_validator is None else pii_validator
 
     t0 = time.perf_counter()
     normalized_list = [
@@ -387,12 +308,18 @@ def run_batch(
     pii_pred_ids = pii_logits.argmax(dim=-1).cpu().tolist()
     attn_masks = inputs["attention_mask"].cpu().tolist()
     id2label = getattr(pii_head, "id2label", PII_ID2LABEL)
-    batch_entities = [
+    raw_batch_entities = [
         extract_pii_entities(text, offsets, mask, preds, p_probs, id2label=id2label)
         for text, offsets, mask, preds, p_probs in zip(
             normalized_list, offset_mappings, attn_masks, pii_pred_ids, pii_probs
         )
     ]
+    batch_accepted: list[list[dict[str, object]]] = []
+    batch_rejected: list[list[dict[str, object]]] = []
+    for raw_ents in raw_batch_entities:
+        acc, rej = validator.filter_entities(raw_ents)
+        batch_accepted.append(acc)
+        batch_rejected.append(rej)
 
     t5 = time.perf_counter()
     if batch_size == 1:
@@ -424,8 +351,10 @@ def run_batch(
     if batch_size == 1:
         p0 = probs[0]
         d0 = decisions[0]
-        ents0 = batch_entities[0]
+        ents0 = batch_accepted[0]
+        rej0 = batch_rejected[0]
         pii_tag = "" if has_pii else " [untrained]"
+        val_tag = "validated" if validator.enabled else "raw/unvalidated"
         print(f"Normalized   : {normalized_list[0]}")
         print(
             f"Logits       : {[round(v, 4) for v in logits[0].float().tolist()]} | "
@@ -444,10 +373,15 @@ def run_batch(
             ent_str = "; ".join(
                 f"{e['label']}={e['text']!r} ({e['score']:.2f})" for e in ents0
             )
-            print(f"PII Entities : {len(ents0)} [{ent_str}]{pii_tag}")
+            print(f"PII Entities : {len(ents0)} ({val_tag}) [{ent_str}]{pii_tag}")
             print(f"Redacted     : {redact_pii_text(normalized_list[0], ents0)}")
         else:
-            print(f"PII Entities : None detected (all O){pii_tag}")
+            print(f"PII Entities : None redacted ({val_tag}){pii_tag}")
+        if rej0:
+            rej_str = "; ".join(
+                f"{e['label']}={e['text']!r} [{e['validation_reason']}]" for e in rej0
+            )
+            print(f"PII Rejected : {len(rej0)} [{rej_str}]")
         if show_pii_tokens:
             toks = tokenizer.convert_ids_to_tokens(inputs["input_ids"][0].cpu().tolist())
             bio_dbg = [
@@ -474,7 +408,7 @@ def run_batch(
     )
     print("Predictions  :")
     for idx, (norm_text, prob_row, pred_idx, r_scores, dec, ents) in enumerate(
-        zip(normalized_list, probs.tolist(), pred_indices, route_scores, decisions, batch_entities)
+        zip(normalized_list, probs.tolist(), pred_indices, route_scores, decisions, batch_accepted)
     ):
         preview = norm_text if len(norm_text) <= 60 else f"{norm_text[:57]}..."
         pii_col = _format_pii_summary(ents, has_pii)
@@ -819,11 +753,14 @@ def run_head3_suite(
     model_label: str,
     has_pii: bool = False,
     batch_size: int = 32,
+    pii_validator: PIIValidator | None = None,
 ) -> None:
     """Run & grade Head 3 (PII & Secrets NER) strictly using seqeval + Clean-Negative FPR on HEAD3_SUITE (/3)."""
     total_cases = len(HEAD3_SUITE)
+    validator = PIIValidator.from_config() if pii_validator is None else pii_validator
     pii_status = "TRAINED" if has_pii else "UNTRAINED BASE"
-    print(f"\n=== /3 HEAD 3 PII NER SUITE ({model_label} | {pii_status} | n={total_cases}) ===")
+    val_status = "VALIDATED" if validator.enabled else "RAW UNVALIDATED"
+    print(f"\n=== /3 HEAD 3 PII NER SUITE ({model_label} | {pii_status} | {val_status} | n={total_cases}) ===")
     fwd = _run_suite_forward(
         [row[2] for row in HEAD3_SUITE],
         normalizer, tokenizer, backbone, security_head, router_head, pii_head,
@@ -840,9 +777,11 @@ def run_head3_suite(
     clean_total = 0
     clean_fp = 0
     exact_row_passes = 0
+    total_rejected = 0
+    rejection_reasons: Counter[str] = Counter()
     case_failures: list[tuple[str, list[tuple[str, str]], list[tuple[str, str]], str]] = []
 
-    for (expected_entities, category, prompt), norm_text, offsets, mask, pred_ids, pred_ents in zip(
+    for (expected_entities, category, prompt), norm_text, offsets, mask, pred_ids, raw_ents in zip(
         HEAD3_SUITE,
         fwd["normalized_list"],  # type: ignore[arg-type]
         fwd["offset_mappings"],  # type: ignore[arg-type]
@@ -850,11 +789,26 @@ def run_head3_suite(
         fwd["pii_pred_ids"],     # type: ignore[arg-type]
         fwd["pii_entities"],     # type: ignore[arg-type]
     ):
+        acc_ents, rej_ents = validator.filter_entities(raw_ents)
+        total_rejected += len(rej_ents)
+        for r_ent in rej_ents:
+            rejection_reasons[str(r_ent.get("validation_reason", "rejected"))] += 1
+
         char_spans = _locate_expected_spans(norm_text, expected_entities)
         bio_true_ids = align_spans_to_bio_labels(norm_text, offsets, char_spans, label2id=label2id)
+        if validator.enabled:
+            clean_acc_spans = resolve_overlapping_spans(
+                [{"start": e["start"], "end": e["end"], "label": e["label"]} for e in acc_ents],
+                text=norm_text,
+                shift=0,
+            )
+            effective_pred_ids = align_spans_to_bio_labels(norm_text, offsets, clean_acc_spans, label2id=label2id)
+        else:
+            effective_pred_ids = pred_ids
+
         t_seq: list[str] = []
         p_seq: list[str] = []
-        for t_id, p_id, m in zip(bio_true_ids, pred_ids, mask):
+        for t_id, p_id, m in zip(bio_true_ids, effective_pred_ids, mask):
             if m == 0 or t_id == -100:
                 continue
             t_seq.append(id2label[int(t_id)])
@@ -869,7 +823,7 @@ def run_head3_suite(
                 clean_fp += 1
 
         exp_pairs = sorted((lbl, sub) for lbl, sub in expected_entities)
-        pred_pairs = sorted((str(e["label"]), str(e["text"])) for e in pred_ents)
+        pred_pairs = sorted((str(e["label"]), str(e["text"])) for e in acc_ents)
         if exp_pairs == pred_pairs:
             exact_row_passes += 1
         else:
@@ -889,6 +843,9 @@ def run_head3_suite(
         f"Micro-F1={micro_f1:.4f} (P={micro_p:.4f}, R={micro_r:.4f}) | "
         f"Macro-F1={macro_f1:.4f} | CleanNeg-FPR={clean_fpr:.2%} ({clean_fp}/{clean_total})"
     )
+    if validator.enabled:
+        top_reasons = ", ".join(f"{k}={v}" for k, v in rejection_reasons.most_common(6))
+        print(f"Validator Filtered    : {total_rejected} span(s) rejected" + (f" [{top_reasons}]" if top_reasons else ""))
 
     print("\nPer-Entity Strict BIO Breakdown (Head 3):")
     print(f"  {'Entity':<16} {'Prec':>8} {'Rec':>8} {'F1':>8} {'Support':>9}")
@@ -926,6 +883,7 @@ def run_curated_suite(
     has_pii: bool = False,
     batch_size: int = 32,
     suite_target: str = "all",
+    pii_validator: PIIValidator | None = None,
 ) -> None:
     """Dispatch separated dry-run suites ('1', '2', '3', or 'all')."""
     target = suite_target.strip().lower()
@@ -942,7 +900,7 @@ def run_curated_suite(
     if target in {"3", "all"}:
         run_head3_suite(
             normalizer, tokenizer, backbone, security_head, router_head, pii_head,
-            device, amp_dtype, model_label, has_pii=has_pii, batch_size=batch_size,
+            device, amp_dtype, model_label, has_pii=has_pii, batch_size=batch_size, pii_validator=pii_validator,
         )
 
 
@@ -980,6 +938,8 @@ def _print_help() -> None:
         "  /base              Reset to the base mmBERT model (untrained heads)\n"
         "  /threshold <val>   Set Unsafe probability threshold (default 0.50)\n"
         "  /lambda [val]      Get or override Pareto cost weight lambda_cost\n"
+        "  /validate          Toggle deterministic PII validation (Luhn/IP/Phone/Email/Conf)\n"
+        "  /strict_gov        Toggle strict Indian PAN regex & Aadhaar Verhoeff checksum\n"
         "  /tokens            Toggle per-token BIO debug output in single mode\n"
         "  /models            List enabled models from configs/models.yaml\n"
         "  /reload_models     Reload configs/models.yaml without restarting GPU model\n"
@@ -1031,6 +991,8 @@ def parse_args() -> argparse.Namespace:
         choices=["all", "1", "2", "3"],
         help="Compare base + all checkpoints on suite and exit (default 'all', or 1/2/3)",
     )
+    parser.add_argument("--no-validate", action="store_true", help="Disable deterministic PII validator")
+    parser.add_argument("--strict-gov-id", action="store_true", help="Enforce strict Indian PAN & Aadhaar Verhoeff validation")
     return parser.parse_args()
 
 
@@ -1049,6 +1011,11 @@ def main() -> None:
     t_load = time.perf_counter()
     normalizer = PreTokenizerNormalizer()
     model_router = ModelRouter(config_path=args.models_config)
+    pii_validator = PIIValidator.from_config()
+    if args.no_validate:
+        pii_validator.enabled = False
+    if args.strict_gov_id:
+        pii_validator.strict_gov_id = True
     lambda_cost: float | None = args.lambda_cost
     backbone, security_head, router_head, pii_head, active_label, has_router, has_pii = load_base_models(device, amp_dtype)
     tokenizer = AutoTokenizer.from_pretrained(backbone.model_name, use_fast=True)
@@ -1073,6 +1040,7 @@ def main() -> None:
             normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
             device, amp_dtype, threshold, "base (untrained heads)",
             lambda_cost=lambda_cost, has_router=False, has_pii=False, suite_target=args.compare,
+            pii_validator=pii_validator,
         )
         for ckpt_path in discover_checkpoints():
             lbl, ckpt_thresh, ckpt_has_rt, ckpt_has_pii = apply_checkpoint(
@@ -1083,6 +1051,7 @@ def main() -> None:
                 normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                 device, amp_dtype, use_thresh, lbl,
                 lambda_cost=lambda_cost, has_router=ckpt_has_rt, has_pii=ckpt_has_pii, suite_target=args.compare,
+                pii_validator=pii_validator,
             )
         return
 
@@ -1091,6 +1060,7 @@ def main() -> None:
             normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
             device, amp_dtype, threshold, active_label,
             lambda_cost=lambda_cost, has_router=has_router, has_pii=has_pii, suite_target=args.suite,
+            pii_validator=pii_validator,
         )
         return
 
@@ -1141,6 +1111,14 @@ def main() -> None:
             except ValueError:
                 print("[!] Usage: /lambda <float> (e.g., /lambda 0.10)")
             continue
+        if cmd == "/validate":
+            pii_validator.enabled = not pii_validator.enabled
+            print(f"[*] Deterministic PII validator: {'ON' if pii_validator.enabled else 'OFF (raw)'}")
+            continue
+        if cmd == "/strict_gov":
+            pii_validator.strict_gov_id = not pii_validator.strict_gov_id
+            print(f"[*] Strict Gov-ID validation (PAN regex & Aadhaar Verhoeff): {'ON' if pii_validator.strict_gov_id else 'OFF'}")
+            continue
         if cmd == "/tokens":
             show_pii_tokens = not show_pii_tokens
             print(f"[*] Per-token BIO debug output: {'ON' if show_pii_tokens else 'OFF'}")
@@ -1187,7 +1165,7 @@ def main() -> None:
                 normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                 device, amp_dtype, threshold, active_label,
                 lambda_cost=lambda_cost, has_router=has_router, has_pii=has_pii,
-                suite_target=cmd[1:],
+                suite_target=cmd[1:], pii_validator=pii_validator,
             )
             continue
         if cmd == "/suite":
@@ -1199,7 +1177,7 @@ def main() -> None:
                 normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                 device, amp_dtype, threshold, active_label,
                 lambda_cost=lambda_cost, has_router=has_router, has_pii=has_pii,
-                suite_target=target,
+                suite_target=target, pii_validator=pii_validator,
             )
             continue
         if cmd == "/compare":
@@ -1216,6 +1194,7 @@ def main() -> None:
                 normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                 device, amp_dtype, threshold, active_label,
                 lambda_cost=lambda_cost, has_router=False, has_pii=False, suite_target=compare_target,
+                pii_validator=pii_validator,
             )
             for ckpt_path in discover_checkpoints():
                 active_label, ckpt_thresh, has_router, has_pii = apply_checkpoint(
@@ -1226,6 +1205,7 @@ def main() -> None:
                     normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                     device, amp_dtype, use_thresh, active_label,
                     lambda_cost=lambda_cost, has_router=has_router, has_pii=has_pii, suite_target=compare_target,
+                    pii_validator=pii_validator,
                 )
             continue
         if cmd == "/buffer":
@@ -1255,7 +1235,7 @@ def main() -> None:
                 prompt_buffer, normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                 device, amp_dtype, threshold, lambda_cost=lambda_cost,
                 model_label=active_label, has_router=has_router, has_pii=has_pii,
-                show_pii_tokens=show_pii_tokens,
+                show_pii_tokens=show_pii_tokens, pii_validator=pii_validator,
             )
             prompt_buffer.clear()
             continue
@@ -1270,7 +1250,7 @@ def main() -> None:
                 bench_prompts, normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                 device, amp_dtype, threshold, lambda_cost=lambda_cost,
                 model_label=active_label, has_router=has_router, has_pii=has_pii,
-                show_pii_tokens=show_pii_tokens,
+                show_pii_tokens=show_pii_tokens, pii_validator=pii_validator,
             )
             continue
 
@@ -1282,7 +1262,7 @@ def main() -> None:
                 [raw], normalizer, tokenizer, backbone, security_head, router_head, pii_head, model_router,
                 device, amp_dtype, threshold, lambda_cost=lambda_cost,
                 model_label=active_label, has_router=has_router, has_pii=has_pii,
-                show_pii_tokens=show_pii_tokens,
+                show_pii_tokens=show_pii_tokens, pii_validator=pii_validator,
             )
 
 
