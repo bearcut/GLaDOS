@@ -7,6 +7,7 @@ from models.pii_ner_head import (
     PII_ID2LABEL,
     PII_LABEL2ID,
     PIINERHead,
+    ScalarMix,
     TokenConvNERHead,
 )
 from models.router_head import RouterHead
@@ -20,6 +21,7 @@ __all__ = [
     "PII_LABEL2ID",
     "PIINERHead",
     "RouterHead",
+    "ScalarMix",
     "SecurityHead",
     "TokenConvNERHead",
 ]

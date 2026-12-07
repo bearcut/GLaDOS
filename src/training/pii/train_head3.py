@@ -347,6 +347,28 @@ def print_pii_metrics(title: str, metrics: dict[str, Any]) -> None:
             )
 
 
+def _extract_ner_inputs(
+    backbone_out: dict[str, Any],
+    num_mix_layers: int,
+    detach: bool = False,
+) -> tuple[torch.Tensor, ...] | torch.Tensor:
+    if num_mix_layers > 1:
+        layers = backbone_out["hidden_states"][-num_mix_layers:]
+        return tuple(h.detach() for h in layers) if detach else layers
+    last = backbone_out["last_hidden_state"]
+    return last.detach() if detach else last
+
+
+def _format_scalar_mix(pii_head: TokenConvNERHead) -> str:
+    if pii_head.scalar_mix is None:
+        return "single-layer (last_hidden_state)"
+    weights = pii_head.scalar_mix.get_normalized_weights()
+    gamma = float(pii_head.scalar_mix.gamma.detach().float().item())
+    k = len(weights)
+    w_str = ", ".join(f"L{idx - k}:{w:.3f}" for idx, w in enumerate(weights))
+    return f"gamma={gamma:.3f} [{w_str}]"
+
+
 def train_one_epoch(
     backbone: MMBertBackbone,
     pii_head: TokenConvNERHead,
@@ -364,6 +386,8 @@ def train_one_epoch(
     backbone.eval()
     pii_head.train()
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
+    num_mix_layers = pii_head.num_mix_layers
+    use_hidden_mix = num_mix_layers > 1
 
     total_loss = 0.0
     num_batches = 0
@@ -376,10 +400,15 @@ def train_one_epoch(
         labels = batch["labels"].to(device, non_blocking=True)
 
         with torch.no_grad(), torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-            hidden_states = backbone(input_ids, attention_mask)["last_hidden_state"]
+            backbone_out = backbone(
+                input_ids,
+                attention_mask,
+                output_hidden_states=use_hidden_mix,
+            )
+            ner_inputs = _extract_ner_inputs(backbone_out, num_mix_layers, detach=True)
 
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-            logits = pii_head(hidden_states.detach(), attention_mask=attention_mask)
+            logits = pii_head(ner_inputs, attention_mask=attention_mask)
             loss = criterion(logits.float().view(-1, num_classes), labels.view(-1))
 
         (loss / grad_accum_steps).backward()
@@ -412,6 +441,8 @@ def evaluate(
     pii_head.eval()
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
     num_classes = len(id2label)
+    num_mix_layers = pii_head.num_mix_layers
+    use_hidden_mix = num_mix_layers > 1
 
     total_loss = 0.0
     num_batches = 0
@@ -426,8 +457,13 @@ def evaluate(
         labels = batch["labels"].to(device, non_blocking=True)
 
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-            hidden_states = backbone(input_ids, attention_mask)["last_hidden_state"]
-            logits = pii_head(hidden_states, attention_mask=attention_mask)
+            backbone_out = backbone(
+                input_ids,
+                attention_mask,
+                output_hidden_states=use_hidden_mix,
+            )
+            ner_inputs = _extract_ner_inputs(backbone_out, num_mix_layers, detach=False)
+            logits = pii_head(ner_inputs, attention_mask=attention_mask)
             loss = criterion(logits.float().view(-1, num_classes), labels.view(-1))
 
         total_loss += float(loss.item())
@@ -475,6 +511,7 @@ def save_unified_checkpoint(
         "pii_head_state_dict": _cast_state_dict(pii_head.state_dict(), save_dtype),
         "pii_entities": list(pii_head.entity_types),
         "pii_bio_labels": list(pii_head.bio_labels),
+        "pii_scalar_mix_layers": int(pii_head.num_mix_layers),
         "pii_class_weights": class_weights,
         "epoch": epoch,
         "val_metrics": eval_metrics,
@@ -705,6 +742,7 @@ def main() -> None:
             f"{eval_split_name}_MacroF1={val_m['macro_f1']:.4f} | {eval_split_name}_MicroF1={val_m['micro_f1']:.4f} | "
             f"{eval_split_name}_CleanNegFPR={val_m['clean_negative_fpr']:.4f} ({val_m['clean_negative_fpr_pct']:.2f}%)"
         )
+        print(f"    ScalarMix    : {_format_scalar_mix(pii_head)}")
 
         cur_score = (val_m["macro_f1"], -val_m["clean_negative_fpr"], val_m["micro_f1"])
         is_better = cur_score > best_score
@@ -770,6 +808,15 @@ def main() -> None:
         entity_types=entity_types,
     )
     print_pii_metrics("HELD-OUT PII NER TEST EVALUATION (test.parquet)", test_metrics)
+    print(f"\n[*] Best Checkpoint ScalarMix: {_format_scalar_mix(pii_head)}")
+
+    scalar_mix_info = None
+    if pii_head.scalar_mix is not None:
+        scalar_mix_info = {
+            "num_layers": int(pii_head.num_mix_layers),
+            "gamma": float(pii_head.scalar_mix.gamma.detach().float().item()),
+            "weights": pii_head.scalar_mix.get_normalized_weights(),
+        }
 
     out_dir.mkdir(parents=True, exist_ok=True)
     report_path = out_dir / f"{session_id}_test_report.json"
@@ -782,6 +829,7 @@ def main() -> None:
                 "base_source": base_meta,
                 "pii_entities": list(entity_types),
                 "pii_bio_labels": list(PII_BIO_LABELS),
+                "scalar_mix": scalar_mix_info,
                 "class_weights": {
                     lbl: float(w) for lbl, w in zip(pii_head.bio_labels, class_weights.tolist())
                 },

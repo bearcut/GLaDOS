@@ -81,13 +81,21 @@ class MMBertBackbone(nn.Module):
         self,
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
-    ) -> dict[str, torch.Tensor]:
-        """Run a single shared forward pass and return token and [CLS] embeddings."""
-        outputs = self.backbone(input_ids=input_ids, attention_mask=attention_mask)
+        output_hidden_states: bool = False,
+    ) -> dict[str, torch.Tensor | tuple[torch.Tensor, ...]]:
+        """Run a single shared forward pass and return token, [CLS], and optional layer hidden states."""
+        outputs = self.backbone(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            output_hidden_states=output_hidden_states,
+        )
         last_hidden_state = outputs.last_hidden_state  # [Batch, Seq_Len, hidden_size]
         cls_embedding = last_hidden_state[:, 0, :]     # [Batch, hidden_size]
 
-        return {
+        out: dict[str, torch.Tensor | tuple[torch.Tensor, ...]] = {
             "last_hidden_state": last_hidden_state,
             "cls_embedding": cls_embedding,
         }
+        if output_hidden_states and outputs.hidden_states is not None:
+            out["hidden_states"] = outputs.hidden_states
+        return out

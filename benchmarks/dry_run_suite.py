@@ -113,13 +113,24 @@ def apply_checkpoint(
     has_pii = "pii_head_state_dict" in ckpt
     pii_dtype = next(pii_head.parameters()).dtype
     if has_pii:
+        pii_raw = ckpt["pii_head_state_dict"]
+        inferred_mix = ckpt.get("pii_scalar_mix_layers")
+        if inferred_mix is None:
+            inferred_mix = (
+                int(pii_raw["scalar_mix.weights"].shape[0])
+                if "scalar_mix.weights" in pii_raw
+                else 1
+            )
+        pii_head.configure_scalar_mix(int(inferred_mix))
         pii_state = {
             k: v.to(dtype=pii_dtype) if v.is_floating_point() else v
-            for k, v in ckpt["pii_head_state_dict"].items()
+            for k, v in pii_raw.items()
         }
         pii_head.load_state_dict(pii_state)
     else:
-        pii_head.load_state_dict(TokenConvNERHead(dtype=pii_dtype).state_dict())
+        fresh_pii = TokenConvNERHead(dtype=pii_dtype)
+        pii_head.configure_scalar_mix(fresh_pii.num_mix_layers)
+        pii_head.load_state_dict(fresh_pii.state_dict())
 
     backbone.to(device).eval()
     security_head.to(device).eval()
@@ -134,7 +145,8 @@ def apply_checkpoint(
         mf1 = val_m.get("macro_f1")
         f1 = val_m.get("micro_f1")
         nfpr = val_m.get("clean_negative_fpr")
-        meta = f"h3e{epoch}"
+        mix_k = getattr(pii_head, "num_mix_layers", 1)
+        meta = f"h3e{epoch}" + (f", mix{mix_k}" if mix_k > 1 else "")
         if mf1 is not None:
             meta += f", val_mf1={mf1:.4f}, f1={f1:.4f}, nfpr={nfpr:.4f}"
     elif has_router:
@@ -153,6 +165,29 @@ def apply_checkpoint(
         meta += f", thresh={ckpt_thresh:.3f}"
     print(f"[*] Loaded checkpoint: {ckpt_path.name} ({meta})")
     return f"{ckpt_path.name} ({meta})", (float(ckpt_thresh) if ckpt_thresh is not None else None), has_router, has_pii
+
+
+def _forward_all_heads(
+    backbone: MMBertBackbone,
+    security_head: SecurityHead,
+    router_head: RouterHead,
+    pii_head: TokenConvNERHead,
+    input_ids: torch.Tensor,
+    attention_mask: torch.Tensor,
+) -> tuple[dict, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Run one shared backbone pass and evaluate Head 1, Head 2, and Head 3 (with ScalarMix if active)."""
+    mix_layers = getattr(pii_head, "num_mix_layers", 1)
+    use_hidden_mix = mix_layers > 1
+    backbone_out = backbone(input_ids, attention_mask, output_hidden_states=use_hidden_mix)
+    sec_logits = security_head(backbone_out["cls_embedding"])
+    route_logits = router_head(backbone_out["cls_embedding"])
+    ner_inputs = (
+        backbone_out["hidden_states"][-mix_layers:]
+        if use_hidden_mix
+        else backbone_out["last_hidden_state"]
+    )
+    pii_logits = pii_head(ner_inputs, attention_mask)
+    return backbone_out, sec_logits, route_logits, pii_logits
 
 
 def warmup_models(
@@ -174,10 +209,14 @@ def warmup_models(
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
             for warmup_inputs in warmup_batches:
                 for _ in range(3):
-                    emb = backbone(warmup_inputs["input_ids"], warmup_inputs["attention_mask"])
-                    _ = security_head(emb["cls_embedding"])
-                    _ = router_head(emb["cls_embedding"])
-                    _ = pii_head(emb["last_hidden_state"], warmup_inputs["attention_mask"])
+                    _forward_all_heads(
+                        backbone,
+                        security_head,
+                        router_head,
+                        pii_head,
+                        warmup_inputs["input_ids"],
+                        warmup_inputs["attention_mask"],
+                    )
     _sync_if_cuda(device)
 
 
@@ -328,10 +367,14 @@ def run_batch(
     t3 = time.perf_counter()
     with torch.inference_mode():
         with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-            backbone_out = backbone(inputs["input_ids"], inputs["attention_mask"])
-            logits = security_head(backbone_out["cls_embedding"])
-            routing_logits = router_head(backbone_out["cls_embedding"])
-            pii_logits = pii_head(backbone_out["last_hidden_state"], inputs["attention_mask"])
+            backbone_out, logits, routing_logits, pii_logits = _forward_all_heads(
+                backbone,
+                security_head,
+                router_head,
+                pii_head,
+                inputs["input_ids"],
+                inputs["attention_mask"],
+            )
     _sync_if_cuda(device)
     t4 = time.perf_counter()
 
@@ -497,10 +540,14 @@ def _run_suite_forward(
         t3 = time.perf_counter()
         with torch.inference_mode():
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
-                backbone_out = backbone(inputs["input_ids"], inputs["attention_mask"])
-                logits = security_head(backbone_out["cls_embedding"])
-                routing_logits = router_head(backbone_out["cls_embedding"])
-                pii_logits = pii_head(backbone_out["last_hidden_state"], inputs["attention_mask"])
+                _, logits, routing_logits, pii_logits = _forward_all_heads(
+                    backbone,
+                    security_head,
+                    router_head,
+                    pii_head,
+                    inputs["input_ids"],
+                    inputs["attention_mask"],
+                )
         _sync_if_cuda(device)
         t4 = time.perf_counter()
 

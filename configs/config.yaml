@@ -22,6 +22,8 @@ model:
     num_pii_classes: 23              # 0: O + B-/I- for 11 PII entity types
     pii_bottleneck_size: 256         # Conv1d channel width for Head 3 (768 -> 256 -> 23)
     pii_kernel_size: 3               # Local context Conv1d kernel size for Head 3
+    pii_scalar_mix_layers: 7         # Number of trailing transformer layers mixed into Head 3
+    pii_scalar_mix_layer_norm: true  # Per-layer LN before ScalarMix (handles pre/post final_norm scale)
     pii_entities:
       - API_KEY
       - EMAIL
