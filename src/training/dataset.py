@@ -479,14 +479,17 @@ class PIICollator:
 def compute_pii_class_weights(
     dataset: PIIDataset,
     num_classes: int = len(PII_BIO_LABELS),
+    bio_labels: tuple[str, ...] | list[str] = PII_BIO_LABELS,
     o_weight: float = 0.5,
     min_entity_weight: float = 1.0,
     max_entity_weight: float = 3.0,
 ) -> tuple[torch.Tensor, list[int]]:
     """
-    Compute dampened sqrt class weights from aligned training token counts:
+    Compute dampened sqrt class weights per canonical entity label from aligned
+    training token counts (summing B-<TYPE> and I-<TYPE> tokens together):
       O (0) -> o_weight (0.5)
-      each B-/I- class c -> clamp(sqrt(median_entity_token_count / count_c), min_entity_weight, max_entity_weight)
+      each entity label t -> clamp(sqrt(median_label_token_count / count_t), min_entity_weight, max_entity_weight)
+    Both B-<TYPE> and I-<TYPE> receive the same label weight so boundary/continuation loss stays balanced.
     """
     counts = np.zeros(num_classes, dtype=np.int64)
     for seq_labels in dataset.labels:
@@ -494,18 +497,29 @@ def compute_pii_class_weights(
             if 0 <= lbl_id < num_classes:
                 counts[lbl_id] += 1
 
-    positive_entity_counts = [int(counts[c]) for c in range(1, num_classes) if counts[c] > 0]
-    median_cnt = float(np.median(positive_entity_counts)) if positive_entity_counts else 1.0
-
-    weights = np.ones(num_classes, dtype=np.float32)
-    weights[0] = float(o_weight)
+    label_token_counts: dict[str, int] = {}
     for c in range(1, num_classes):
-        cnt = int(counts[c])
+        tag = bio_labels[c]
+        ent = tag.split("-", 1)[1] if "-" in tag else tag
+        label_token_counts[ent] = label_token_counts.get(ent, 0) + int(counts[c])
+
+    positive_label_counts = [cnt for cnt in label_token_counts.values() if cnt > 0]
+    median_cnt = float(np.median(positive_label_counts)) if positive_label_counts else 1.0
+
+    label_weights: dict[str, float] = {}
+    for ent, cnt in label_token_counts.items():
         if cnt <= 0:
             raw_w = float(max_entity_weight)
         else:
             raw_w = math.sqrt(median_cnt / float(cnt))
-        weights[c] = float(min(max_entity_weight, max(min_entity_weight, raw_w)))
+        label_weights[ent] = float(min(max_entity_weight, max(min_entity_weight, raw_w)))
+
+    weights = np.ones(num_classes, dtype=np.float32)
+    weights[0] = float(o_weight)
+    for c in range(1, num_classes):
+        tag = bio_labels[c]
+        ent = tag.split("-", 1)[1] if "-" in tag else tag
+        weights[c] = label_weights[ent]
 
     return torch.tensor(weights, dtype=torch.float32), counts.tolist()
 

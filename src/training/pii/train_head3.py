@@ -613,13 +613,21 @@ def main() -> None:
     class_weights, token_counts = compute_pii_class_weights(
         train_ds,
         num_classes=num_classes,
+        bio_labels=pii_head.bio_labels,
         o_weight=float(pii_cfg.get("o_class_weight", 0.5)),
         min_entity_weight=float(pii_cfg.get("min_entity_weight", 1.0)),
         max_entity_weight=float(pii_cfg.get("max_entity_weight", 3.0)),
     )
-    print("\n[*] Training BIO Token Counts & Dampened Sqrt Class Weights:")
-    for idx, lbl in enumerate(pii_head.bio_labels):
-        print(f"  [{idx:>2}] {lbl:<16} count={token_counts[idx]:>8,} | weight={float(class_weights[idx]):.4f}")
+    print("\n[*] Training Per-Label Token Counts & Dampened Sqrt Class Weights:")
+    print(f"  [ 0] O                tokens={token_counts[0]:>9,} | weight={float(class_weights[0]):.4f}")
+    for ent in entity_types:
+        b_id = label2id[f"B-{ent}"]
+        i_id = label2id[f"I-{ent}"]
+        tot_tok = token_counts[b_id] + token_counts[i_id]
+        print(
+            f"  [{b_id:>2},{i_id:>2}] {ent:<12} tokens={tot_tok:>9,} "
+            f"(B={token_counts[b_id]:>6,}, I={token_counts[i_id]:>7,}) | weight={float(class_weights[b_id]):.4f}"
+        )
 
     collator = PIICollator(pad_token_id=tokenizer.pad_token_id)
     batch_size = int(pii_cfg["batch_size"])
