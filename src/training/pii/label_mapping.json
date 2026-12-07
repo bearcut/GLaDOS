@@ -1,0 +1,1180 @@
+{
+  "target_labels": [
+    "API_KEY",
+    "EMAIL",
+    "PHONE",
+    "PERSON",
+    "CREDIT_CARD",
+    "GOV_ID",
+    "ADDRESS"
+  ],
+    "instructions": "Assign each key in 'mapping' to  'DROP' (or null) to discard spans of that label. Then re-run map_and_split_pii.py to generate train.parquet and test.parquet.",
+  "mapping": {
+    "company_name": "TODO",
+    "date": "TODO",
+    "first_name": "PERSON",
+    "url": "TODO",
+    "last_name": "TODO",
+    "email": "TODO",
+    "PERSON_NAME": "TODO",
+    "EMAIL": "TODO",
+    "GIVENNAME": "TODO",
+    "DATE": "TODO",
+    "occupation": "TODO",
+    "SURNAME": "TODO",
+    "phone_number": "TODO",
+    "PHONE": "TODO",
+    "time": "TODO",
+    "country": "TODO",
+    "state": "TODO",
+    "CITY": "TODO",
+    "street_address": "TODO",
+    "TITLE": "TODO",
+    "city": "TODO",
+    "TELEPHONENUM": "TODO",
+    "customer_id": "TODO",
+    "AGE": "TODO",
+    "STREET": "TODO",
+    "BUILDINGNUM": "TODO",
+    "employee_id": "TODO",
+    "AADHAAR": "TODO",
+    "date_time": "TODO",
+    "ADDRESS": "TODO",
+    "certificate_license_number": "TODO",
+    "county": "TODO",
+    "biometric_identifier": "TODO",
+    "user_name": "TODO",
+    "ZIPCODE": "TODO",
+    "UPI_ID": "TODO",
+    "education_level": "TODO",
+    "account_number": "TODO",
+    "date_of_birth": "TODO",
+    "IDCARDNUM": "TODO",
+    "CREDITCARDNUMBER": "TODO",
+    "coordinate": "TODO",
+    "credit_debit_card": "TODO",
+    "ipv4": "TODO",
+    "postcode": "TODO",
+    "vehicle_identifier": "TODO",
+    "password": "TODO",
+    "DATE_OF_BIRTH": "TODO",
+    "GENDER": "TODO",
+    "employment_status": "TODO",
+    "medical_record_number": "TODO",
+    "TAXNUM": "TODO",
+    "DRIVERLICENSENUM": "TODO",
+    "license_plate": "TODO",
+    "fax_number": "TODO",
+    "SEX": "TODO",
+    "PAN_CARD": "TODO",
+    "SOCIALNUM": "TODO",
+    "race_ethnicity": "TODO",
+    "bank_routing_number": "TODO",
+    "health_plan_beneficiary_number": "TODO",
+    "pin": "TODO",
+    "ssn": "TODO",
+    "PASSPORTNUM": "TODO",
+    "mac_address": "TODO",
+    "swift_bic": "TODO",
+    "http_cookie": "TODO",
+    "api_key": "TODO",
+    "gender": "TODO",
+    "device_identifier": "TODO",
+    "language": "TODO",
+    "API_KEY": "TODO",
+    "USERNAME": "TODO",
+    "IP_ADDRESS": "TODO",
+    "religious_belief": "TODO",
+    "age": "TODO",
+    "ipv6": "TODO",
+    "blood_type": "TODO",
+    "political_view": "TODO",
+    "cvv": "TODO",
+    "CREDIT_CARD": "TODO",
+    "PASSPORT": "TODO",
+    "PASSWORD": "TODO",
+    "tax_id": "TODO",
+    "unique_id": "TODO",
+    "sexuality": "TODO",
+    "TIME": "TODO",
+    "VEHICLE_REG": "TODO",
+    "SSN": "TODO",
+    "DRIVER_LICENSE": "TODO",
+    "AMOUNT": "TODO",
+    "URL": "TODO",
+    "ORGANISATION": "TODO",
+    "CURRENCY": "TODO",
+    "COUNTRY": "TODO",
+    "BANKNAME": "TODO",
+    "ACCOUNTNUM": "TODO"
+  },
+  "details": {
+    "company_name": {
+      "count": 8230,
+      "sources": {
+        "nemotron_pii": 8230
+      },
+      "examples": [
+        "Revel Retail",
+        "BioMed Innovations Inc.",
+        "ApexWealth"
+      ]
+    },
+    "date": {
+      "count": 7510,
+      "sources": {
+        "nemotron_pii": 7510
+      },
+      "examples": [
+        "15/08/2024",
+        "22/08/2024",
+        "2023-10-15"
+      ]
+    },
+    "first_name": {
+      "count": 6189,
+      "sources": {
+        "nemotron_pii": 6189
+      },
+      "examples": [
+        "Aradhana",
+        "Rachelle",
+        "Adam"
+      ]
+    },
+    "url": {
+      "count": 4646,
+      "sources": {
+        "nemotron_pii": 4646
+      },
+      "examples": [
+        "https://aws.amazon.com/architecture/enterprise/",
+        "https://documents.biotech.com",
+        "https://documents.biotechcorp.com"
+      ]
+    },
+    "last_name": {
+      "count": 4570,
+      "sources": {
+        "nemotron_pii": 4570
+      },
+      "examples": [
+        "Garcia",
+        "Bautista",
+        "Wood"
+      ]
+    },
+    "email": {
+      "count": 4064,
+      "sources": {
+        "nemotron_pii": 4064
+      },
+      "examples": [
+        "harriettkthompson6@outlook.com",
+        "garciar1@outlook.com",
+        "richard.wood@gmail.com"
+      ]
+    },
+    "PERSON_NAME": {
+      "count": 3697,
+      "sources": {
+        "maskara_indian_pii": 3697
+      },
+      "examples": [
+        "Ishan Godbole",
+        "Balaji P.",
+        "Simran M."
+      ]
+    },
+    "EMAIL": {
+      "count": 3649,
+      "sources": {
+        "ai4privacy_openpii": 2147,
+        "maskara_indian_pii": 1502
+      },
+      "examples": [
+        "cafaro@protonmail.com",
+        "simran.m743@yahoo.com",
+        "g9bvhgdp6b@fastmail.com"
+      ]
+    },
+    "GIVENNAME": {
+      "count": 3542,
+      "sources": {
+        "ai4privacy_openpii": 3542
+      },
+      "examples": [
+        "Uwe Chayanne",
+        "여인 선녀",
+        "Danial"
+      ]
+    },
+    "DATE": {
+      "count": 3458,
+      "sources": {
+        "ai4privacy_openpii": 3458
+      },
+      "examples": [
+        "13/10/1993",
+        "1937-09-05T00:00:00",
+        "April/85"
+      ]
+    },
+    "occupation": {
+      "count": 3302,
+      "sources": {
+        "nemotron_pii": 3302
+      },
+      "examples": [
+        "maid housekeeping cleaner",
+        "grinding lapping polishing or buffing machine tool setter op",
+        "mail carrier"
+      ]
+    },
+    "SURNAME": {
+      "count": 2787,
+      "sources": {
+        "ai4privacy_openpii": 2787
+      },
+      "examples": [
+        "Macapagal",
+        "Wee Foo Sim",
+        "Trịnh"
+      ]
+    },
+    "phone_number": {
+      "count": 2497,
+      "sources": {
+        "nemotron_pii": 2497
+      },
+      "examples": [
+        "804-901-0390",
+        "659-350-9543",
+        "414-303-7477"
+      ]
+    },
+    "PHONE": {
+      "count": 2358,
+      "sources": {
+        "maskara_indian_pii": 2358
+      },
+      "examples": [
+        "+91 15107 95704 ext 6717",
+        "07797428377",
+        "+91-23373-45403"
+      ]
+    },
+    "time": {
+      "count": 2223,
+      "sources": {
+        "nemotron_pii": 2223
+      },
+      "examples": [
+        "07:22 PM",
+        "17:23:45",
+        "10:15 PM"
+      ]
+    },
+    "country": {
+      "count": 2210,
+      "sources": {
+        "nemotron_pii": 2210
+      },
+      "examples": [
+        "USA",
+        "Afghanistan",
+        "Guatemala"
+      ]
+    },
+    "state": {
+      "count": 2018,
+      "sources": {
+        "nemotron_pii": 2018
+      },
+      "examples": [
+        "Oregon",
+        "Florida",
+        "West Virginia"
+      ]
+    },
+    "CITY": {
+      "count": 2010,
+      "sources": {
+        "ai4privacy_openpii": 2010
+      },
+      "examples": [
+        "Majlis Bandaraya Ipoh",
+        "Thành phố Đà Nẵng Phường Cẩm Lệ Phường Cẩm Lệ",
+        "上城区 凯旋街道"
+      ]
+    },
+    "street_address": {
+      "count": 1952,
+      "sources": {
+        "nemotron_pii": 1952
+      },
+      "examples": [
+        "230 S Ash St",
+        "46 SW 41st Ter",
+        "49 Everett Dr"
+      ]
+    },
+    "TITLE": {
+      "count": 1890,
+      "sources": {
+        "ai4privacy_openpii": 1890
+      },
+      "examples": [
+        "Ma'am",
+        "gun",
+        "D.S."
+      ]
+    },
+    "city": {
+      "count": 1736,
+      "sources": {
+        "nemotron_pii": 1736
+      },
+      "examples": [
+        "Portland",
+        "Santa Fe",
+        "Bluefield"
+      ]
+    },
+    "TELEPHONENUM": {
+      "count": 1638,
+      "sources": {
+        "ai4privacy_openpii": 1638
+      },
+      "examples": [
+        "+604 589.806.4182",
+        "+86.70.694 8195",
+        "+6359059.9917"
+      ]
+    },
+    "customer_id": {
+      "count": 1596,
+      "sources": {
+        "nemotron_pii": 1596
+      },
+      "examples": [
+        "CUS823147",
+        "23CUST009",
+        "473298156"
+      ]
+    },
+    "AGE": {
+      "count": 1431,
+      "sources": {
+        "ai4privacy_openpii": 1431
+      },
+      "examples": [
+        "6",
+        "55",
+        "60"
+      ]
+    },
+    "STREET": {
+      "count": 1391,
+      "sources": {
+        "ai4privacy_openpii": 1391
+      },
+      "examples": [
+        "Jalan Cenderawasih 19",
+        "Phú Mỹ - Thuận An",
+        "Im Gupfacher"
+      ]
+    },
+    "BUILDINGNUM": {
+      "count": 1376,
+      "sources": {
+        "ai4privacy_openpii": 1376
+      },
+      "examples": [
+        "420",
+        "487",
+        "2605"
+      ]
+    },
+    "employee_id": {
+      "count": 1335,
+      "sources": {
+        "nemotron_pii": 1335
+      },
+      "examples": [
+        "23-MKT-562",
+        "M4796B",
+        "002351"
+      ]
+    },
+    "AADHAAR": {
+      "count": 1299,
+      "sources": {
+        "maskara_indian_pii": 1299
+      },
+      "examples": [
+        "Aadhaar No. 683027355105",
+        "UID: 2100-9776-1245",
+        "0659-3056-6986"
+      ]
+    },
+    "date_time": {
+      "count": 1271,
+      "sources": {
+        "nemotron_pii": 1271
+      },
+      "examples": [
+        "2024-09-17T04:36:06",
+        "2025-06-25T16:21:07",
+        "2024-11-14T17:13:19"
+      ]
+    },
+    "ADDRESS": {
+      "count": 1249,
+      "sources": {
+        "maskara_indian_pii": 1249
+      },
+      "examples": [
+        "Indiranagar, Mount Road, Thiruvananthapuram, Haryana, 577096",
+        "652/2, Mulund, Nehru Street, Vadodara, Telangana - 044931",
+        "Flat 537, 5th Floor, Rajouri Garden, Mahatma Gandhi Road, Ko"
+      ]
+    },
+    "certificate_license_number": {
+      "count": 1239,
+      "sources": {
+        "nemotron_pii": 1239
+      },
+      "examples": [
+        "73592146",
+        "WA-12047-39",
+        "TX-1293748"
+      ]
+    },
+    "county": {
+      "count": 1211,
+      "sources": {
+        "nemotron_pii": 1211
+      },
+      "examples": [
+        "Washington County",
+        "Norfolk County",
+        "Mercer County"
+      ]
+    },
+    "biometric_identifier": {
+      "count": 1209,
+      "sources": {
+        "nemotron_pii": 1209
+      },
+      "examples": [
+        "L48593027681",
+        "BIO-7459123681",
+        "BIO-7458362190"
+      ]
+    },
+    "user_name": {
+      "count": 1205,
+      "sources": {
+        "nemotron_pii": 1205
+      },
+      "examples": [
+        "daxaben_coder",
+        "CindyVixen_33",
+        "RickBlaylock_22"
+      ]
+    },
+    "ZIPCODE": {
+      "count": 1192,
+      "sources": {
+        "ai4privacy_openpii": 1192
+      },
+      "examples": [
+        "40604",
+        "1900",
+        "02189"
+      ]
+    },
+    "UPI_ID": {
+      "count": 1100,
+      "sources": {
+        "maskara_indian_pii": 1100
+      },
+      "examples": [
+        "mitali.tarun.goswami@apl",
+        "pradeep.amrita.lal306@okicici",
+        "kamal.krishnamurthy@upi"
+      ]
+    },
+    "education_level": {
+      "count": 1100,
+      "sources": {
+        "nemotron_pii": 1100
+      },
+      "examples": [
+        "graduate level",
+        "high school",
+        "some college"
+      ]
+    },
+    "account_number": {
+      "count": 1090,
+      "sources": {
+        "nemotron_pii": 1090
+      },
+      "examples": [
+        "305-2345678901",
+        "521-847-3620",
+        "47836291"
+      ]
+    },
+    "date_of_birth": {
+      "count": 1063,
+      "sources": {
+        "nemotron_pii": 1063
+      },
+      "examples": [
+        "2002-12-24",
+        "2000-03-22",
+        "1953-11-14"
+      ]
+    },
+    "IDCARDNUM": {
+      "count": 1015,
+      "sources": {
+        "ai4privacy_openpii": 1015
+      },
+      "examples": [
+        "R1637938",
+        "EDT8N1KX8G",
+        "25076439"
+      ]
+    },
+    "CREDITCARDNUMBER": {
+      "count": 1012,
+      "sources": {
+        "ai4privacy_openpii": 1012
+      },
+      "examples": [
+        "2204852898696452",
+        "5313991972331691",
+        "6220403089225372"
+      ]
+    },
+    "coordinate": {
+      "count": 975,
+      "sources": {
+        "nemotron_pii": 975
+      },
+      "examples": [
+        "42.3601, -71.0589",
+        "38.2143, -77.5147",
+        "40.7128, -74.0060"
+      ]
+    },
+    "credit_debit_card": {
+      "count": 947,
+      "sources": {
+        "nemotron_pii": 947
+      },
+      "examples": [
+        "5287 3492 2145 6789",
+        "4928 7419 3856 0917",
+        "4921 3456 7890 1234"
+      ]
+    },
+    "ipv4": {
+      "count": 914,
+      "sources": {
+        "nemotron_pii": 914
+      },
+      "examples": [
+        "194.24.120.54",
+        "12.34.56.78",
+        "165.234.92.201"
+      ]
+    },
+    "postcode": {
+      "count": 906,
+      "sources": {
+        "nemotron_pii": 906
+      },
+      "examples": [
+        "97229",
+        "PIN Code",
+        "92021"
+      ]
+    },
+    "vehicle_identifier": {
+      "count": 869,
+      "sources": {
+        "nemotron_pii": 869
+      },
+      "examples": [
+        "1FABP8K55KP387562",
+        "VSK7L59N36G2",
+        "VSK7L59N36G534567"
+      ]
+    },
+    "password": {
+      "count": 859,
+      "sources": {
+        "nemotron_pii": 859
+      },
+      "examples": [
+        "G9t$fR2mXk5",
+        "River@2025",
+        "RiverFlow@2025"
+      ]
+    },
+    "DATE_OF_BIRTH": {
+      "count": 812,
+      "sources": {
+        "maskara_indian_pii": 812
+      },
+      "examples": [
+        "27-03-1990",
+        "1994/08/14",
+        "09.12.1964"
+      ]
+    },
+    "GENDER": {
+      "count": 805,
+      "sources": {
+        "ai4privacy_openpii": 805
+      },
+      "examples": [
+        "Male",
+        "Agender",
+        "Genderfluid"
+      ]
+    },
+    "employment_status": {
+      "count": 795,
+      "sources": {
+        "nemotron_pii": 795
+      },
+      "examples": [
+        "full-time",
+        "part-time",
+        "student"
+      ]
+    },
+    "medical_record_number": {
+      "count": 794,
+      "sources": {
+        "nemotron_pii": 794
+      },
+      "examples": [
+        "BH-21-987563",
+        "MRN-598763",
+        "M-489231"
+      ]
+    },
+    "TAXNUM": {
+      "count": 789,
+      "sources": {
+        "ai4privacy_openpii": 789
+      },
+      "examples": [
+        "098994682720",
+        "16241659835",
+        "1706942102869991"
+      ]
+    },
+    "DRIVERLICENSENUM": {
+      "count": 778,
+      "sources": {
+        "ai4privacy_openpii": 778
+      },
+      "examples": [
+        "TZJRC4UDU3",
+        "8OIGL3RFR9",
+        "3322411055"
+      ]
+    },
+    "license_plate": {
+      "count": 743,
+      "sources": {
+        "nemotron_pii": 743
+      },
+      "examples": [
+        "ZQH-591",
+        "F82NJL",
+        "2KXF791"
+      ]
+    },
+    "fax_number": {
+      "count": 734,
+      "sources": {
+        "nemotron_pii": 734
+      },
+      "examples": [
+        "832-352-4726",
+        "504-403-6936",
+        "407-517-4688"
+      ]
+    },
+    "SEX": {
+      "count": 733,
+      "sources": {
+        "ai4privacy_openpii": 733
+      },
+      "examples": [
+        "Other",
+        "Female",
+        "M"
+      ]
+    },
+    "PAN_CARD": {
+      "count": 719,
+      "sources": {
+        "maskara_indian_pii": 719
+      },
+      "examples": [
+        "JMBXP5037X",
+        "TNIXX 7415 K",
+        "LRVCO9801A"
+      ]
+    },
+    "SOCIALNUM": {
+      "count": 686,
+      "sources": {
+        "ai4privacy_openpii": 686
+      },
+      "examples": [
+        "2074938467",
+        "1169852256",
+        "6622659437"
+      ]
+    },
+    "race_ethnicity": {
+      "count": 684,
+      "sources": {
+        "nemotron_pii": 684
+      },
+      "examples": [
+        "Mexican",
+        "white",
+        "White"
+      ]
+    },
+    "bank_routing_number": {
+      "count": 677,
+      "sources": {
+        "nemotron_pii": 677
+      },
+      "examples": [
+        "279104632",
+        "053112468",
+        "311023457"
+      ]
+    },
+    "health_plan_beneficiary_number": {
+      "count": 653,
+      "sources": {
+        "nemotron_pii": 653
+      },
+      "examples": [
+        "FL-0003284667",
+        "TXMCD56789432",
+        "WA-0005384667"
+      ]
+    },
+    "pin": {
+      "count": 636,
+      "sources": {
+        "nemotron_pii": 636
+      },
+      "examples": [
+        "5937",
+        "235705",
+        "231767"
+      ]
+    },
+    "ssn": {
+      "count": 628,
+      "sources": {
+        "nemotron_pii": 628
+      },
+      "examples": [
+        "392-64-7170",
+        "452-46-5836",
+        "574-05-5717"
+      ]
+    },
+    "PASSPORTNUM": {
+      "count": 611,
+      "sources": {
+        "ai4privacy_openpii": 611
+      },
+      "examples": [
+        "HW8154568",
+        "IA2263875",
+        "XAT654667"
+      ]
+    },
+    "mac_address": {
+      "count": 586,
+      "sources": {
+        "nemotron_pii": 586
+      },
+      "examples": [
+        "00:39:F4:2D:8A:1F",
+        "ED:2C:BC:4F:8A:12",
+        "00:30:65:1A:7B:4C"
+      ]
+    },
+    "swift_bic": {
+      "count": 580,
+      "sources": {
+        "nemotron_pii": 580
+      },
+      "examples": [
+        "LKJHUS4MZXA",
+        "XRYLUS2M12",
+        "GHFGUS4KK12"
+      ]
+    },
+    "http_cookie": {
+      "count": 576,
+      "sources": {
+        "nemotron_pii": 576
+      },
+      "examples": [
+        "jwt_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxM",
+        "user_session=zx8f3k7p2m; Path=/; HttpOnly; Secure; SameSite=",
+        "access_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOi"
+      ]
+    },
+    "api_key": {
+      "count": 566,
+      "sources": {
+        "nemotron_pii": 566
+      },
+      "examples": [
+        "bT9kP2zQmJ7xR1sLvW6hYj5Zf8nUvX3A",
+        "d4a6b9c1-3e2f-4f1a-a76d-3a8c9b1d2e3f",
+        "dK7mW9zQxT8j2p1LfV5rH3nA0bLjP2Ey"
+      ]
+    },
+    "gender": {
+      "count": 559,
+      "sources": {
+        "nemotron_pii": 559
+      },
+      "examples": [
+        "male",
+        "Female",
+        "non-binary"
+      ]
+    },
+    "device_identifier": {
+      "count": 556,
+      "sources": {
+        "nemotron_pii": 556
+      },
+      "examples": [
+        "GZ64K2L8PX3B",
+        "CJX5W9R2K7V4",
+        "XF3T98M1D7ZW"
+      ]
+    },
+    "language": {
+      "count": 547,
+      "sources": {
+        "nemotron_pii": 547
+      },
+      "examples": [
+        "English",
+        "Spanish",
+        "Language Services"
+      ]
+    },
+    "API_KEY": {
+      "count": 514,
+      "sources": {
+        "maskara_indian_pii": 514
+      },
+      "examples": [
+        "jcNWpLlsv55KYEl88oi829gBP4RxjciO",
+        "V0BxRuVfqsmy0qYqnQrEygWFF9EeZoJN",
+        "Bearer HXewRVfDBykhDvT7R2fVCfvcL7vG5VuJ"
+      ]
+    },
+    "USERNAME": {
+      "count": 504,
+      "sources": {
+        "maskara_indian_pii": 503,
+        "ai4privacy_openpii": 1
+      },
+      "examples": [
+        "38zharvrpct",
+        "1nqxlktfxbcb_",
+        "9y3ta91h3vnhwh"
+      ]
+    },
+    "IP_ADDRESS": {
+      "count": 499,
+      "sources": {
+        "maskara_indian_pii": 499
+      },
+      "examples": [
+        "2.27.55.43",
+        "46.56.181.3/17",
+        "26.183.103.69/24"
+      ]
+    },
+    "religious_belief": {
+      "count": 496,
+      "sources": {
+        "nemotron_pii": 496
+      },
+      "examples": [
+        "Christian",
+        "Evangelical",
+        "Jewish"
+      ]
+    },
+    "age": {
+      "count": 492,
+      "sources": {
+        "nemotron_pii": 492
+      },
+      "examples": [
+        "76",
+        "71",
+        "37"
+      ]
+    },
+    "ipv6": {
+      "count": 471,
+      "sources": {
+        "nemotron_pii": 471
+      },
+      "examples": [
+        "2a02:4d60:1031::79f2:9122:aecd",
+        "2a02:4d60:1031:4c3f:1234:5678",
+        "5f7e:1a3b:9c8d:6e7f:4a2b:3c4d:8e5f:1a2b"
+      ]
+    },
+    "blood_type": {
+      "count": 428,
+      "sources": {
+        "nemotron_pii": 428
+      },
+      "examples": [
+        "A+",
+        "B+",
+        "O+"
+      ]
+    },
+    "political_view": {
+      "count": 389,
+      "sources": {
+        "nemotron_pii": 389
+      },
+      "examples": [
+        "MAGA supporter",
+        "Gun rights advocate / NRA member",
+        "Gun control advocate"
+      ]
+    },
+    "cvv": {
+      "count": 379,
+      "sources": {
+        "nemotron_pii": 379
+      },
+      "examples": [
+        "934",
+        "983",
+        "443"
+      ]
+    },
+    "CREDIT_CARD": {
+      "count": 336,
+      "sources": {
+        "maskara_indian_pii": 336
+      },
+      "examples": [
+        "xxxx-xxxx-xxxx-6117",
+        "card\":\"4239-0128-10",
+        "6151-8674-3316-5906"
+      ]
+    },
+    "PASSPORT": {
+      "count": 308,
+      "sources": {
+        "maskara_indian_pii": 308
+      },
+      "examples": [
+        "V6167713",
+        "S0020787",
+        "A8126253"
+      ]
+    },
+    "PASSWORD": {
+      "count": 282,
+      "sources": {
+        "maskara_indian_pii": 280,
+        "ai4privacy_openpii": 2
+      },
+      "examples": [
+        "CdzOYRub",
+        "cJxL[Soje.H,",
+        "b6I]O.;*Vi4W:p@j"
+      ]
+    },
+    "tax_id": {
+      "count": 256,
+      "sources": {
+        "nemotron_pii": 256
+      },
+      "examples": [
+        "45-6145843",
+        "345-67-8912",
+        "42-2142036"
+      ]
+    },
+    "unique_id": {
+      "count": 230,
+      "sources": {
+        "nemotron_pii": 230
+      },
+      "examples": [
+        "37e8c86e-4c1f-4e2d-9b5a-7863e5c1b9a3",
+        "5f9f1b9b9c8d6e7b3a1c2d3e",
+        "9284756321"
+      ]
+    },
+    "sexuality": {
+      "count": 225,
+      "sources": {
+        "nemotron_pii": 225
+      },
+      "examples": [
+        "gay",
+        "queer",
+        "demiromantic"
+      ]
+    },
+    "TIME": {
+      "count": 221,
+      "sources": {
+        "ai4privacy_openpii": 221
+      },
+      "examples": [
+        "21:57",
+        "3:47 PM",
+        "02:22:11"
+      ]
+    },
+    "VEHICLE_REG": {
+      "count": 212,
+      "sources": {
+        "maskara_indian_pii": 212
+      },
+      "examples": [
+        "MZ 37 FG 7597",
+        "UP 33 KS 8660",
+        "PB79XV1853"
+      ]
+    },
+    "SSN": {
+      "count": 196,
+      "sources": {
+        "maskara_indian_pii": 196
+      },
+      "examples": [
+        "710368868",
+        "082 43 3995",
+        "552-14-9056"
+      ]
+    },
+    "DRIVER_LICENSE": {
+      "count": 177,
+      "sources": {
+        "maskara_indian_pii": 177
+      },
+      "examples": [
+        "DL-RI-2005-643034",
+        "KLKE1990307539",
+        "DL-WK-2010-438165"
+      ]
+    },
+    "AMOUNT": {
+      "count": 6,
+      "sources": {
+        "ai4privacy_openpii": 6
+      },
+      "examples": [
+        "678.7782k",
+        "295,067.01",
+        "846633"
+      ]
+    },
+    "URL": {
+      "count": 4,
+      "sources": {
+        "ai4privacy_openpii": 4
+      },
+      "examples": [
+        "https://nextpro.mu",
+        "https://global-web.np",
+        "http://newsabout.pl/spark"
+      ]
+    },
+    "ORGANISATION": {
+      "count": 3,
+      "sources": {
+        "ai4privacy_openpii": 3
+      },
+      "examples": [
+        "ボン千賀",
+        "麺屋時茂西川口店",
+        "肇庆公交"
+      ]
+    },
+    "CURRENCY": {
+      "count": 3,
+      "sources": {
+        "ai4privacy_openpii": 3
+      },
+      "examples": [
+        "KRW",
+        "대한민국 원",
+        "Malaysian Ringgit"
+      ]
+    },
+    "COUNTRY": {
+      "count": 3,
+      "sources": {
+        "ai4privacy_openpii": 3
+      },
+      "examples": [
+        "CN",
+        "KR",
+        "Malaysia"
+      ]
+    },
+    "BANKNAME": {
+      "count": 2,
+      "sources": {
+        "ai4privacy_openpii": 2
+      },
+      "examples": [
+        "中国人民银行",
+        "우리은행"
+      ]
+    },
+    "ACCOUNTNUM": {
+      "count": 1,
+      "sources": {
+        "ai4privacy_openpii": 1
+      },
+      "examples": [
+        "66686314251530597017"
+      ]
+    }
+  }
+}
