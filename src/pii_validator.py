@@ -11,6 +11,9 @@ from typing import Any, Mapping, Sequence
 from models._config import load_config
 from models.pii_ner_head import PII_ID2LABEL
 
+
+BENIGN_IPS = {"127.0.0.1","0.0.0.0","8.8.8.8","8.8.4.4","1.1.1.1","1.0.0.1"} # remember to add pass filter for local ips :pray_emoji:
+
 _OUTER_STRIP_CHARS = " \t\r\n<>\"'(),.;:[]{}"
 _EMAIL_REGEX = re.compile(
     r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"
@@ -281,6 +284,8 @@ class PIIValidator:
                 return False, f"invalid_port({port})"
             candidate = host_port.group(1)
 
+        if candidate in BENIGN_IPS:
+            return False, "Safe IPs"
         m = _IPV4_REGEX.match(candidate)
         if m:
             octets = m.groups()
