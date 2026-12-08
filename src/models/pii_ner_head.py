@@ -168,7 +168,13 @@ class TokenConvNERHead(nn.Module):
         )
         self.input_norm = nn.LayerNorm(resolved_hidden)
         self.input_dropout = nn.Dropout(resolved_dropout)
-        self.conv = nn.Conv1d(
+        self.conv1 = nn.Conv1d(
+            in_channels=resolved_hidden,
+            out_channels=resolved_channels,
+            kernel_size=resolved_kernel,
+            padding=resolved_kernel // 2,
+        )
+        self.conv2 = nn.Conv1d(
             in_channels=resolved_hidden,
             out_channels=resolved_channels,
             kernel_size=resolved_kernel,
@@ -221,9 +227,15 @@ class TokenConvNERHead(nn.Module):
             x = x * attention_mask.unsqueeze(-1).to(dtype=x.dtype)
 
         # Conv1d operates over [Batch, Channels, Seq_Len]
-        x = self.conv(x.transpose(1, 2))
+        x = self.conv1(x.transpose(1, 2))
         x = self.act(x).transpose(1, 2)
         x = self.conv_dropout(x)
+
+        #2 layer conv1d
+        x = self.conv2(x.transpose(1, 2))
+        x = self.act(x).transpose(1, 2)
+        x = self.conv_dropout(x)
+
         return self.classifier(x)
 
 
