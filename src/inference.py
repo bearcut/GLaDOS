@@ -17,7 +17,7 @@ SRC_ROOT = Path(__file__).resolve().parent
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from models import MMBertBackbone, PII_ID2LABEL, RouterHead, SecurityHead, TokenConvNERHead  # noqa: E402
+from models import MMBertBackbone, PII_IO_ID2LABEL, RouterHead, SecurityHead, TokenConvNERHead  # noqa: E402
 from models._config import load_config, resolve_dtype  # noqa: E402
 from pii_validator import (  # noqa: E402
     PIIValidator,
@@ -170,17 +170,13 @@ class GlaDosPipeline:
         self.has_pii = "pii_head_state_dict" in ckpt
         pii_dtype = next(self.pii_head.parameters()).dtype
         if self.has_pii:
-            pii_raw = ckpt["pii_head_state_dict"]
-            inferred_mix = ckpt.get("pii_scalar_mix_layers")
-            if inferred_mix is None:
-                inferred_mix = int(pii_raw["scalar_mix.weights"].shape[0]) if "scalar_mix.weights" in pii_raw else 1
-            self.pii_head.configure_scalar_mix(int(inferred_mix))
-            self.pii_head.load_state_dict(
-                {k: v.to(dtype=pii_dtype) if v.is_floating_point() else v for k, v in pii_raw.items()}
-            )
+            self.pii_head.load_checkpoint_state(ckpt, target_dtype=pii_dtype)
         else:
             fresh_pii = TokenConvNERHead(dtype=pii_dtype, config_path=self.config_path)
-            self.pii_head.configure_scalar_mix(fresh_pii.num_mix_layers)
+            self.pii_head.configure_head_architecture(
+                num_mix_layers=fresh_pii.num_mix_layers,
+                tagging_scheme=fresh_pii.tagging_scheme,
+            )
             self.pii_head.load_state_dict(fresh_pii.state_dict())
 
         self.backbone.to(self.device).eval()
@@ -274,7 +270,7 @@ class GlaDosPipeline:
             pii_probs = torch.softmax(pii_logits.float(), dim=-1).cpu().tolist()
             pii_pred_ids = pii_logits.argmax(dim=-1).cpu().tolist()
             attn_masks = encoded["attention_mask"].cpu().tolist()
-            id2label = getattr(self.pii_head, "id2label", PII_ID2LABEL)
+            id2label = getattr(self.pii_head, "id2label", PII_IO_ID2LABEL)
 
             results: list[InferenceResult] = []
             norm_ms = (t1 - t0) * 1000

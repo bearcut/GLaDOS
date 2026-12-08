@@ -31,10 +31,9 @@ if str(SRC_ROOT) not in sys.path:
 
 from models import (  # noqa: E402
     MMBertBackbone,
-    PII_BIO_LABELS,
     PII_ENTITY_TYPES,
-    PII_ID2LABEL,
     TokenConvNERHead,
+    io_tags_to_bio,
 )
 from models._config import load_config, resolve_dtype  # noqa: E402
 from training.dataset import (  # noqa: E402
@@ -474,8 +473,14 @@ def evaluate(
 
         for row_true, row_pred in zip(labels_np, preds_np):
             active_mask = row_true != -100
-            true_tag_seqs.append([id2label[int(t)] for t in row_true[active_mask]])
-            pred_tag_seqs.append([id2label[int(p)] for p in row_pred[active_mask]])
+            raw_true = [id2label[int(t)] for t in row_true[active_mask]]
+            raw_pred = [id2label[int(p)] for p in row_pred[active_mask]]
+            if pii_head.tagging_scheme == "io":
+                true_tag_seqs.append(io_tags_to_bio(raw_true))
+                pred_tag_seqs.append(io_tags_to_bio(raw_pred))
+            else:
+                true_tag_seqs.append(raw_true)
+                pred_tag_seqs.append(raw_pred)
 
         all_sources.extend(batch["sources"])
         all_clean_flags.extend(batch["is_clean_negatives"])
@@ -510,7 +515,9 @@ def save_unified_checkpoint(
         "backbone_state_dict": _cast_state_dict(backbone.state_dict(), save_dtype),
         "pii_head_state_dict": _cast_state_dict(pii_head.state_dict(), save_dtype),
         "pii_entities": list(pii_head.entity_types),
-        "pii_bio_labels": list(pii_head.bio_labels),
+        "pii_tagging_scheme": pii_head.tagging_scheme,
+        "pii_labels": list(pii_head.labels),
+        "pii_bio_labels": list(pii_head.labels),
         "pii_scalar_mix_layers": int(pii_head.num_mix_layers),
         "pii_class_weights": class_weights,
         "epoch": epoch,
@@ -617,6 +624,7 @@ def main() -> None:
     label2id = pii_head.label2id
     id2label = pii_head.id2label
     num_classes = pii_head.num_classes
+    scheme = pii_head.tagging_scheme
 
     train_ds = PIIDataset(
         train_df,
@@ -626,6 +634,7 @@ def main() -> None:
         role_prefix=role_prefix,
         entity_types=entity_types,
         label2id=label2id,
+        scheme=scheme,
     )
     val_ds = PIIDataset(
         val_df,
@@ -635,6 +644,7 @@ def main() -> None:
         role_prefix=role_prefix,
         entity_types=entity_types,
         label2id=label2id,
+        scheme=scheme,
     )
     test_ds = PIIDataset(
         test_df,
@@ -644,27 +654,33 @@ def main() -> None:
         role_prefix=role_prefix,
         entity_types=entity_types,
         label2id=label2id,
+        scheme=scheme,
     )
-    print(f"[*] Tokenized & BIO-aligned datasets in {time.perf_counter() - t_tok0:.2f}s (prefix={role_prefix!r})")
+    print(f"[*] Tokenized & {scheme.upper()}-aligned datasets in {time.perf_counter() - t_tok0:.2f}s (prefix={role_prefix!r})")
 
     class_weights, token_counts = compute_pii_class_weights(
         train_ds,
         num_classes=num_classes,
-        bio_labels=pii_head.bio_labels,
+        bio_labels=pii_head.labels,
         o_weight=float(pii_cfg.get("o_class_weight", 0.5)),
         min_entity_weight=float(pii_cfg.get("min_entity_weight", 1.0)),
         max_entity_weight=float(pii_cfg.get("max_entity_weight", 3.0)),
     )
-    print("\n[*] Training Per-Label Token Counts & Dampened Sqrt Class Weights:")
+    print(f"\n[*] Training Per-Label Token Counts & Dampened Sqrt Class Weights ({scheme.upper()}, {num_classes} classes):")
     print(f"  [ 0] O                tokens={token_counts[0]:>9,} | weight={float(class_weights[0]):.4f}")
     for ent in entity_types:
-        b_id = label2id[f"B-{ent}"]
         i_id = label2id[f"I-{ent}"]
-        tot_tok = token_counts[b_id] + token_counts[i_id]
-        print(
-            f"  [{b_id:>2},{i_id:>2}] {ent:<12} tokens={tot_tok:>9,} "
-            f"(B={token_counts[b_id]:>6,}, I={token_counts[i_id]:>7,}) | weight={float(class_weights[b_id]):.4f}"
-        )
+        b_id = label2id.get(f"B-{ent}")
+        if b_id is not None:
+            tot_tok = token_counts[b_id] + token_counts[i_id]
+            print(
+                f"  [{b_id:>2},{i_id:>2}] {ent:<12} tokens={tot_tok:>9,} "
+                f"(B={token_counts[b_id]:>6,}, I={token_counts[i_id]:>7,}) | weight={float(class_weights[i_id]):.4f}"
+            )
+        else:
+            print(
+                f"  [{i_id:>2}] {f'I-{ent}':<14} tokens={token_counts[i_id]:>9,} | weight={float(class_weights[i_id]):.4f}"
+            )
 
     collator = PIICollator(pad_token_id=tokenizer.pad_token_id)
     batch_size = int(pii_cfg["batch_size"])
@@ -828,10 +844,11 @@ def main() -> None:
                 "checkpoint": best_ckpt_path.name if best_ckpt_path else None,
                 "base_source": base_meta,
                 "pii_entities": list(entity_types),
-                "pii_bio_labels": list(PII_BIO_LABELS),
+                "pii_tagging_scheme": scheme,
+                "pii_labels": list(pii_head.labels),
                 "scalar_mix": scalar_mix_info,
                 "class_weights": {
-                    lbl: float(w) for lbl, w in zip(pii_head.bio_labels, class_weights.tolist())
+                    lbl: float(w) for lbl, w in zip(pii_head.labels, class_weights.tolist())
                 },
                 "test_metrics": test_metrics,
             },

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from models._config import load_config
-from models.pii_ner_head import PII_ID2LABEL
+from models.pii_ner_head import PII_IO_ID2LABEL
 
 
 BENIGN_IPS = {"127.0.0.1","0.0.0.0","8.8.8.8","8.8.4.4","1.1.1.1","1.0.0.1"} # remember to add pass filter for local ips :pray_emoji:
@@ -104,9 +104,9 @@ def extract_pii_entities(
     attention_mask: Sequence[int],
     pred_ids: Sequence[int],
     probs: Sequence[Sequence[float]],
-    id2label: Mapping[int, str] = PII_ID2LABEL,
+    id2label: Mapping[int, str] = PII_IO_ID2LABEL,
 ) -> list[dict[str, Any]]:
-    """Decode token BIO predictions + fast tokenizer offsets into character-aligned entity spans."""
+    """Decode IO/BIO token predictions + fast tokenizer offsets into character-aligned entity spans."""
     entities: list[dict[str, Any]] = []
     active: dict[str, Any] | None = None
 

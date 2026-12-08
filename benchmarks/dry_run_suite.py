@@ -15,14 +15,23 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from curated_cases import CURATED_SUITE, HEAD1_SUITE, HEAD2_SUITE, HEAD3_SUITE
-from models import MMBertBackbone, PII_ENTITY_TYPES, PII_ID2LABEL, PII_LABEL2ID, RouterHead, SecurityHead, TokenConvNERHead
+from models import (
+    MMBertBackbone,
+    PII_ENTITY_TYPES,
+    PII_IO_ID2LABEL,
+    PII_IO_LABEL2ID,
+    RouterHead,
+    SecurityHead,
+    TokenConvNERHead,
+    io_tags_to_bio,
+)
 from models._config import load_model_config, resolve_dtype
 from pii_validator import PIIValidator, extract_pii_entities, redact_pii_text
 from preprocessor import PreTokenizerNormalizer
 from router import ModelRouter
 from seqeval.metrics import classification_report, f1_score, precision_score, recall_score
 from seqeval.scheme import IOB2
-from training.dataset import align_spans_to_bio_labels, resolve_overlapping_spans
+from training.dataset import align_spans_to_labels, resolve_overlapping_spans
 DEFAULT_CKPT_DIR = PROJECT_ROOT / "checkpoints"
 SECURITY_LABELS = ("Benign", "Unsafe")
 ROUTING_DIMS = ("creativity_scope", "reasoning", "constraint_ct", "domain_knowledge", "contextual_knowledge")
@@ -114,23 +123,13 @@ def apply_checkpoint(
     has_pii = "pii_head_state_dict" in ckpt
     pii_dtype = next(pii_head.parameters()).dtype
     if has_pii:
-        pii_raw = ckpt["pii_head_state_dict"]
-        inferred_mix = ckpt.get("pii_scalar_mix_layers")
-        if inferred_mix is None:
-            inferred_mix = (
-                int(pii_raw["scalar_mix.weights"].shape[0])
-                if "scalar_mix.weights" in pii_raw
-                else 1
-            )
-        pii_head.configure_scalar_mix(int(inferred_mix))
-        pii_state = {
-            k: v.to(dtype=pii_dtype) if v.is_floating_point() else v
-            for k, v in pii_raw.items()
-        }
-        pii_head.load_state_dict(pii_state)
+        pii_head.load_checkpoint_state(ckpt, target_dtype=pii_dtype)
     else:
         fresh_pii = TokenConvNERHead(dtype=pii_dtype)
-        pii_head.configure_scalar_mix(fresh_pii.num_mix_layers)
+        pii_head.configure_head_architecture(
+            num_mix_layers=fresh_pii.num_mix_layers,
+            tagging_scheme=fresh_pii.tagging_scheme,
+        )
         pii_head.load_state_dict(fresh_pii.state_dict())
 
     backbone.to(device).eval()
@@ -147,7 +146,8 @@ def apply_checkpoint(
         f1 = val_m.get("micro_f1")
         nfpr = val_m.get("clean_negative_fpr")
         mix_k = getattr(pii_head, "num_mix_layers", 1)
-        meta = f"h3e{epoch}" + (f", mix{mix_k}" if mix_k > 1 else "")
+        scheme = getattr(pii_head, "tagging_scheme", "io")
+        meta = f"h3e{epoch}, {scheme}" + (f", mix{mix_k}" if mix_k > 1 else "")
         if mf1 is not None:
             meta += f", val_mf1={mf1:.4f}, f1={f1:.4f}, nfpr={nfpr:.4f}"
     elif has_router:
@@ -307,7 +307,7 @@ def run_batch(
     pii_probs = torch.softmax(pii_logits.float(), dim=-1).cpu().tolist()
     pii_pred_ids = pii_logits.argmax(dim=-1).cpu().tolist()
     attn_masks = inputs["attention_mask"].cpu().tolist()
-    id2label = getattr(pii_head, "id2label", PII_ID2LABEL)
+    id2label = getattr(pii_head, "id2label", PII_IO_ID2LABEL)
     raw_batch_entities = [
         extract_pii_entities(text, offsets, mask, preds, p_probs, id2label=id2label)
         for text, offsets, mask, preds, p_probs in zip(
@@ -435,7 +435,7 @@ def _run_suite_forward(
     """Run one shared 3-head forward pass across `prompts` in mini-batches."""
     total_cases = len(prompts)
     amp_enabled = device.type == "cuda" and amp_dtype in (torch.bfloat16, torch.float16)
-    id2label = getattr(pii_head, "id2label", PII_ID2LABEL)
+    id2label = getattr(pii_head, "id2label", PII_IO_ID2LABEL)
 
     normalized_all: list[str] = []
     offsets_all: list[list[list[int]]] = []
@@ -768,8 +768,9 @@ def run_head3_suite(
     )
     _print_suite_latency(batch_size, total_cases, fwd["norm_ms"], fwd["tok_ms"], fwd["fwd_ms"], 0.0, device)  # type: ignore[arg-type]
 
-    id2label = getattr(pii_head, "id2label", PII_ID2LABEL)
-    label2id = getattr(pii_head, "label2id", PII_LABEL2ID)
+    id2label = getattr(pii_head, "id2label", PII_IO_ID2LABEL)
+    label2id = getattr(pii_head, "label2id", PII_IO_LABEL2ID)
+    tagging_scheme = getattr(pii_head, "tagging_scheme", "io")
     entity_types = tuple(getattr(pii_head, "entity_types", PII_ENTITY_TYPES))
 
     true_tag_seqs: list[list[str]] = []
@@ -795,24 +796,30 @@ def run_head3_suite(
             rejection_reasons[str(r_ent.get("validation_reason", "rejected"))] += 1
 
         char_spans = _locate_expected_spans(norm_text, expected_entities)
-        bio_true_ids = align_spans_to_bio_labels(norm_text, offsets, char_spans, label2id=label2id)
+        true_ids = align_spans_to_labels(
+            norm_text, offsets, char_spans, label2id=label2id, scheme=tagging_scheme
+        )
         if validator.enabled:
             clean_acc_spans = resolve_overlapping_spans(
                 [{"start": e["start"], "end": e["end"], "label": e["label"]} for e in acc_ents],
                 text=norm_text,
                 shift=0,
             )
-            effective_pred_ids = align_spans_to_bio_labels(norm_text, offsets, clean_acc_spans, label2id=label2id)
+            effective_pred_ids = align_spans_to_labels(
+                norm_text, offsets, clean_acc_spans, label2id=label2id, scheme=tagging_scheme
+            )
         else:
             effective_pred_ids = pred_ids
 
-        t_seq: list[str] = []
-        p_seq: list[str] = []
-        for t_id, p_id, m in zip(bio_true_ids, effective_pred_ids, mask):
+        raw_t_seq: list[str] = []
+        raw_p_seq: list[str] = []
+        for t_id, p_id, m in zip(true_ids, effective_pred_ids, mask):
             if m == 0 or t_id == -100:
                 continue
-            t_seq.append(id2label[int(t_id)])
-            p_seq.append(id2label[int(p_id)])
+            raw_t_seq.append(id2label[int(t_id)])
+            raw_p_seq.append(id2label[int(p_id)])
+        t_seq = io_tags_to_bio(raw_t_seq) if tagging_scheme == "io" else raw_t_seq
+        p_seq = io_tags_to_bio(raw_p_seq) if tagging_scheme == "io" else raw_p_seq
         true_tag_seqs.append(t_seq)
         pred_tag_seqs.append(p_seq)
 

@@ -13,7 +13,13 @@ import torch
 from sklearn.model_selection import StratifiedGroupKFold, train_test_split
 from torch.utils.data import Dataset
 
-from models.pii_ner_head import PII_BIO_LABELS, PII_ENTITY_TYPES, PII_LABEL2ID
+from models.pii_ner_head import (
+    PII_BIO_LABELS,
+    PII_ENTITY_TYPES,
+    PII_IO_LABEL2ID,
+    PII_IO_LABELS,
+    PII_LABEL2ID,
+)
 from preprocessor import PreTokenizerNormalizer
 
 
@@ -316,18 +322,23 @@ def resolve_overlapping_spans(
     return kept
 
 
-def align_spans_to_bio_labels(
+def align_spans_to_labels(
     text: str,
     offset_mapping: list[tuple[int, int]],
     spans: list[dict[str, Any]],
-    label2id: dict[str, int] = PII_LABEL2ID,
+    label2id: dict[str, int] = PII_IO_LABEL2ID,
+    scheme: str = "io",
 ) -> list[int]:
     """
-    Align character spans onto subword offsets using BIO tags.
+    Align character spans onto subword offsets using IO (`O`, `I-<TYPE>`) or BIO (`O`, `B-`, `I-`).
 
     Handles Gemma-2 SentencePiece spacing by trimming leading/trailing whitespace inside
     each token slice before overlap detection. Special tokens (0, 0) receive -100.
     """
+    norm_scheme = scheme.strip().lower()
+    if norm_scheme not in {"io", "bio"}:
+        raise ValueError(f"Unsupported scheme {scheme!r}; expected 'io' or 'bio'")
+
     labels: list[int] = []
     span_idx = 0
     num_spans = len(spans)
@@ -354,7 +365,10 @@ def align_spans_to_bio_labels(
 
         if span_idx < num_spans and spans[span_idx]["start"] < tok_end:
             ent_type = spans[span_idx]["label"]
-            prefix_tag = "I" if span_idx == active_span_idx else "B"
+            if norm_scheme == "io":
+                prefix_tag = "I"
+            else:
+                prefix_tag = "I" if span_idx == active_span_idx else "B"
             labels.append(label2id[f"{prefix_tag}-{ent_type}"])
             active_span_idx = span_idx
         else:
@@ -364,8 +378,24 @@ def align_spans_to_bio_labels(
     return labels
 
 
+def align_spans_to_bio_labels(
+    text: str,
+    offset_mapping: list[tuple[int, int]],
+    spans: list[dict[str, Any]],
+    label2id: dict[str, int] = PII_LABEL2ID,
+) -> list[int]:
+    """Legacy wrapper aligning spans to BIO tags."""
+    return align_spans_to_labels(
+        text=text,
+        offset_mapping=offset_mapping,
+        spans=spans,
+        label2id=label2id,
+        scheme="bio",
+    )
+
+
 class PIIDataset(Dataset):
-    """Pre-tokenized BIO dataset for Head 3 (PII & Secrets NER)."""
+    """Pre-tokenized IO/BIO dataset for Head 3 (PII & Secrets NER)."""
 
     def __init__(
         self,
@@ -375,7 +405,8 @@ class PIIDataset(Dataset):
         wrap_user_role: bool = True,
         role_prefix: str = "[USER] ",
         entity_types: tuple[str, ...] = PII_ENTITY_TYPES,
-        label2id: dict[str, int] = PII_LABEL2ID,
+        label2id: dict[str, int] = PII_IO_LABEL2ID,
+        scheme: str = "io",
         batch_encode_size: int = 2048,
     ):
         prefix = role_prefix if wrap_user_role else ""
@@ -423,15 +454,16 @@ class PIIDataset(Dataset):
                     shift=shift,
                     allowed_labels=allowed_labels,
                 )
-                bio_ids = align_spans_to_bio_labels(
+                tag_ids = align_spans_to_labels(
                     text=row_text,
                     offset_mapping=offsets,
                     spans=clean_spans,
                     label2id=label2id,
+                    scheme=scheme,
                 )
                 self.input_ids.append(ids)
                 self.attention_masks.append(attn)
-                self.labels.append(bio_ids)
+                self.labels.append(tag_ids)
                 self.is_clean_negatives.append(len(clean_spans) == 0)
 
     def __len__(self) -> int:
@@ -478,8 +510,8 @@ class PIICollator:
 
 def compute_pii_class_weights(
     dataset: PIIDataset,
-    num_classes: int = len(PII_BIO_LABELS),
-    bio_labels: tuple[str, ...] | list[str] = PII_BIO_LABELS,
+    num_classes: int = len(PII_IO_LABELS),
+    bio_labels: tuple[str, ...] | list[str] = PII_IO_LABELS,
     o_weight: float = 0.5,
     min_entity_weight: float = 1.0,
     max_entity_weight: float = 3.0,
