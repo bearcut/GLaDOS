@@ -47,7 +47,9 @@ def build_pii_labels(
         return build_io_labels(entity_types)
     if norm_scheme == "bio":
         return build_bio_labels(entity_types)
-    raise ValueError(f"Unsupported PII tagging scheme {scheme!r}; expected 'io' or 'bio'")
+    raise ValueError(
+        f"Unsupported PII tagging scheme {scheme!r}; expected 'io' or 'bio'"
+    )
 
 
 def io_tags_to_bio(tag_seq: Sequence[str]) -> list[str]:
@@ -100,7 +102,9 @@ class ScalarMix(nn.Module):
         with torch.no_grad():
             return torch.softmax(self.weights.float(), dim=0).cpu().tolist()
 
-    def forward(self, hidden_states: Sequence[torch.Tensor] | torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, hidden_states: Sequence[torch.Tensor] | torch.Tensor
+    ) -> torch.Tensor:
         if isinstance(hidden_states, torch.Tensor):
             if hidden_states.ndim == 3:
                 if self.num_layers != 1:
@@ -116,7 +120,9 @@ class ScalarMix(nn.Module):
                     )
                 layers = list(hidden_states[-self.num_layers :])
             else:
-                raise ValueError(f"Expected 3D or 4D tensor in ScalarMix, got shape {tuple(hidden_states.shape)}")
+                raise ValueError(
+                    f"Expected 3D or 4D tensor in ScalarMix, got shape {tuple(hidden_states.shape)}"
+                )
         else:
             if len(hidden_states) < self.num_layers:
                 raise ValueError(
@@ -130,7 +136,9 @@ class ScalarMix(nn.Module):
             for h in layers
         ]
         stacked = torch.stack(normed, dim=0)  # [K, B, L, D]
-        return self.gamma.float() * torch.sum(norm_weights.view(-1, 1, 1, 1) * stacked, dim=0)
+        return self.gamma.float() * torch.sum(
+            norm_weights.view(-1, 1, 1, 1) * stacked, dim=0
+        )
 
 
 class TokenConvNERHead(nn.Module):
@@ -163,18 +171,28 @@ class TokenConvNERHead(nn.Module):
         model_cfg = load_model_config(config_path)
         heads_cfg = model_cfg["heads"]
 
-        resolved_hidden = int(model_cfg["hidden_size"] if hidden_size is None else hidden_size)
+        resolved_hidden = int(
+            model_cfg["hidden_size"] if hidden_size is None else hidden_size
+        )
         resolved_channels = int(
-            heads_cfg.get("pii_bottleneck_size", 256) if conv_channels is None else conv_channels
+            heads_cfg.get("pii_bottleneck_size", 256)
+            if conv_channels is None
+            else conv_channels
         )
         resolved_entities = tuple(
             heads_cfg.get("pii_entities", PII_ENTITY_TYPES)
             if entity_types is None
             else entity_types
         )
-        resolved_scheme = str(
-            heads_cfg.get("pii_tagging_scheme", "io") if tagging_scheme is None else tagging_scheme
-        ).strip().lower()
+        resolved_scheme = (
+            str(
+                heads_cfg.get("pii_tagging_scheme", "io")
+                if tagging_scheme is None
+                else tagging_scheme
+            )
+            .strip()
+            .lower()
+        )
         resolved_labels = build_pii_labels(resolved_entities, scheme=resolved_scheme)
         resolved_classes = int(
             heads_cfg.get("num_pii_classes", len(resolved_labels))
@@ -186,10 +204,14 @@ class TokenConvNERHead(nn.Module):
                 f"num_classes ({resolved_classes}) does not match {resolved_scheme.upper()} schema size "
                 f"({len(resolved_labels)}) for entities {resolved_entities}"
             )
-        resolved_kernel = int(heads_cfg.get("pii_kernel_size", 3) if kernel_size is None else kernel_size)
+        resolved_kernel = int(
+            heads_cfg.get("pii_kernel_size", 3) if kernel_size is None else kernel_size
+        )
         resolved_dropout = float(model_cfg["dropout"] if dropout is None else dropout)
         resolved_mix_layers = int(
-            heads_cfg.get("pii_scalar_mix_layers", 7) if num_mix_layers is None else num_mix_layers
+            heads_cfg.get("pii_scalar_mix_layers", 7)
+            if num_mix_layers is None
+            else num_mix_layers
         )
         resolved_mix_ln = bool(
             heads_cfg.get("pii_scalar_mix_layer_norm", True)
@@ -205,8 +227,12 @@ class TokenConvNERHead(nn.Module):
         self.tagging_scheme: str = resolved_scheme
         self.labels: tuple[str, ...] = resolved_labels
         self.bio_labels: tuple[str, ...] = resolved_labels
-        self.label2id: dict[str, int] = {lbl: idx for idx, lbl in enumerate(resolved_labels)}
-        self.id2label: dict[int, str] = {idx: lbl for idx, lbl in enumerate(resolved_labels)}
+        self.label2id: dict[str, int] = {
+            lbl: idx for idx, lbl in enumerate(resolved_labels)
+        }
+        self.id2label: dict[int, str] = {
+            idx: lbl for idx, lbl in enumerate(resolved_labels)
+        }
         self.num_classes: int = resolved_classes
         self.num_mix_layers: int = max(1, resolved_mix_layers)
 
@@ -237,16 +263,18 @@ class TokenConvNERHead(nn.Module):
         if resolved_dtype is not None:
             self.to(dtype=resolved_dtype)
 
-    def configure_scalar_mix(self, num_mix_layers: int, do_layer_norm: bool = True) -> None:
+    def configure_scalar_mix(
+        self, num_mix_layers: int, do_layer_norm: bool = True
+    ) -> None:
         """Dynamically reconfigure ScalarMix depth."""
         resolved = max(1, int(num_mix_layers))
         self.num_mix_layers = resolved
         if resolved > 1:
             device = self.input_norm.weight.device
             dtype = self.input_norm.weight.dtype
-            self.scalar_mix = ScalarMix(num_layers=resolved, do_layer_norm=do_layer_norm).to(
-                device=device, dtype=dtype
-            )
+            self.scalar_mix = ScalarMix(
+                num_layers=resolved, do_layer_norm=do_layer_norm
+            ).to(device=device, dtype=dtype)
         else:
             self.scalar_mix = None
 
@@ -258,7 +286,9 @@ class TokenConvNERHead(nn.Module):
         do_layer_norm: bool = True,
     ) -> None:
         """Reconfigure ScalarMix depth, Conv1d depth (1 legacy vs 2), and IO/BIO output classes."""
-        self.configure_scalar_mix(num_mix_layers=num_mix_layers, do_layer_norm=do_layer_norm)
+        self.configure_scalar_mix(
+            num_mix_layers=num_mix_layers, do_layer_norm=do_layer_norm
+        )
 
         device = self.input_norm.weight.device
         dtype = self.input_norm.weight.dtype
@@ -303,7 +333,9 @@ class TokenConvNERHead(nn.Module):
                 device=device, dtype=dtype
             )
 
-    def load_checkpoint_state(self, ckpt: dict[str, object], target_dtype: torch.dtype | None = None) -> None:
+    def load_checkpoint_state(
+        self, ckpt: dict[str, object], target_dtype: torch.dtype | None = None
+    ) -> None:
         """Infer ScalarMix depth, Conv depth, and IO/BIO scheme from checkpoint dict and load weights cleanly."""
         pii_raw = ckpt["pii_head_state_dict"]
         inferred_mix = ckpt.get("pii_scalar_mix_layers")
@@ -320,14 +352,18 @@ class TokenConvNERHead(nn.Module):
             inferred_scheme = "io" if out_dim == len(self.entity_types) + 1 else "bio"
         inferred_scheme = str(inferred_scheme or "bio")
 
-        inferred_conv_layers = 1 if ("conv.weight" in pii_raw and "conv1.weight" not in pii_raw) else 2
+        inferred_conv_layers = (
+            1 if ("conv.weight" in pii_raw and "conv1.weight" not in pii_raw) else 2
+        )
 
         self.configure_head_architecture(
             num_mix_layers=int(inferred_mix),
             tagging_scheme=inferred_scheme,
             conv_layers=inferred_conv_layers,
         )
-        load_dtype = next(self.parameters()).dtype if target_dtype is None else target_dtype
+        load_dtype = (
+            next(self.parameters()).dtype if target_dtype is None else target_dtype
+        )
         state = {
             k: v.to(dtype=load_dtype) if v.is_floating_point() else v
             for k, v in pii_raw.items()
@@ -371,7 +407,7 @@ class TokenConvNERHead(nn.Module):
             x = self.act(x).transpose(1, 2)
             x = self.conv_dropout(x)
 
-            #2 layer conv1d
+            # 2 layer conv1d
             x = self.conv2(x.transpose(1, 2))
             x = self.act(x).transpose(1, 2)
             x = self.conv_dropout(x)

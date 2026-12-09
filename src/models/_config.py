@@ -6,7 +6,9 @@ from typing import Any
 import torch
 import yaml
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "configs" / "config.yaml"
+DEFAULT_CONFIG_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "configs" / "config.yaml"
+)
 
 _DTYPE_MAP: dict[str, torch.dtype] = {
     "bfloat16": torch.bfloat16,
@@ -36,5 +38,7 @@ def resolve_dtype(dtype: str | torch.dtype | None) -> torch.dtype | None:
         return dtype
     key = dtype.strip().lower()
     if key not in _DTYPE_MAP:
-        raise ValueError(f"Unsupported dtype {dtype!r}; expected one of {sorted(_DTYPE_MAP)}")
+        raise ValueError(
+            f"Unsupported dtype {dtype!r}; expected one of {sorted(_DTYPE_MAP)}"
+        )
     return _DTYPE_MAP[key]

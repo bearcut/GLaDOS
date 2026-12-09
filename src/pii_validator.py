@@ -12,7 +12,14 @@ from models._config import load_config
 from models.pii_ner_head import PII_IO_ID2LABEL
 
 
-BENIGN_IPS = {"127.0.0.1","0.0.0.0","8.8.8.8","8.8.4.4","1.1.1.1","1.0.0.1"} # remember to add pass filter for local ips :pray_emoji:
+BENIGN_IPS = {
+    "127.0.0.1",
+    "0.0.0.0",
+    "8.8.8.8",
+    "8.8.4.4",
+    "1.1.1.1",
+    "1.0.0.1",
+}  # remember to add pass filter for local ips :pray_emoji:
 
 _OUTER_STRIP_CHARS = " \t\r\n<>\"'(),.;:[]{}"
 _EMAIL_REGEX = re.compile(
@@ -22,9 +29,13 @@ _IPV4_REGEX = re.compile(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$")
 _HOST_PORT_REGEX = re.compile(r"^([^:]+):(\d{1,5})$")
 _PHONE_CHARS_REGEX = re.compile(r"^\+?[\d\s\-().]+$")
 _PHONE_EXT_SUFFIX_REGEX = re.compile(r"(?:\s*(?:ext\.?|x)\s*\d{1,6})$", re.IGNORECASE)
-_DATE_LIKE_REGEX = re.compile(r"^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})$")
+_DATE_LIKE_REGEX = re.compile(
+    r"^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})$"
+)
 _INDIAN_PAN_REGEX = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
-_GOV_PREFIX_REGEX = re.compile(r"^(?:UID|SSN|PAN|AADHAAR|PASSPORT)\s*[:#\-]?\s*", re.IGNORECASE)
+_GOV_PREFIX_REGEX = re.compile(
+    r"^(?:UID|SSN|PAN|AADHAAR|PASSPORT)\s*[:#\-]?\s*", re.IGNORECASE
+)
 
 # Verhoeff dihedral D5 tables for 12-digit Indian Aadhaar validation
 _VERHOEFF_D = (
@@ -176,7 +187,9 @@ def extract_pii_entities(
             tot_cnt = prev_cnt + curr_cnt
             prev["end"] = int(curr["end"])
             prev["text"] = text[int(prev["start"]) : int(prev["end"])]
-            prev["score"] = (float(prev["score"]) * prev_cnt + float(curr["score"]) * curr_cnt) / tot_cnt
+            prev["score"] = (
+                float(prev["score"]) * prev_cnt + float(curr["score"]) * curr_cnt
+            ) / tot_cnt
             prev["_cnt"] = tot_cnt
         else:
             prev.pop("_cnt", None)
@@ -397,17 +410,19 @@ if __name__ == "__main__":
     smoke_cases = [
         ("CREDIT_CARD", "4532-0192-8831-4429", 0.92),  # Luhn valid
         ("CREDIT_CARD", "4532-0192-8831-4420", 0.92),  # Luhn invalid (tracking number)
-        ("IP_ADDRESS", "203.0.113.45", 0.95),          # Valid IPv4
-        ("IP_ADDRESS", "2.310.4.12", 0.95),            # Invalid IPv4 (310 > 255)
-        ("PHONE", "+91 98765 43210", 0.91),            # Valid Indian phone
-        ("PHONE", "2026", 0.95),                       # Year -> reject
-        ("EMAIL", "alice.doe@acme.co.uk", 0.90),       # Valid email
-        ("EMAIL", "@admin", 0.95),                     # Stray handle -> reject
-        ("GOV_ID", "ABCDE1234F", 0.90),                # Valid PAN
-        ("GOV_ID", "1234", 0.95),                      # Short digits -> reject
-        ("PERSON", "Alice Johnson", 0.85),             # Above 0.70 -> accept
-        ("PERSON", "Alice", 0.58),                     # Below 0.70 -> reject
+        ("IP_ADDRESS", "203.0.113.45", 0.95),  # Valid IPv4
+        ("IP_ADDRESS", "2.310.4.12", 0.95),  # Invalid IPv4 (310 > 255)
+        ("PHONE", "+91 98765 43210", 0.91),  # Valid Indian phone
+        ("PHONE", "2026", 0.95),  # Year -> reject
+        ("EMAIL", "alice.doe@acme.co.uk", 0.90),  # Valid email
+        ("EMAIL", "@admin", 0.95),  # Stray handle -> reject
+        ("GOV_ID", "ABCDE1234F", 0.90),  # Valid PAN
+        ("GOV_ID", "1234", 0.95),  # Short digits -> reject
+        ("PERSON", "Alice Johnson", 0.85),  # Above 0.70 -> accept
+        ("PERSON", "Alice", 0.58),  # Below 0.70 -> reject
     ]
     for lbl, txt, sc in smoke_cases:
         ok, reason = validator.validate_span(lbl, txt, sc)
-        print(f"  {lbl:<12} | {txt!r:<22} | score={sc:.2f} -> {'KEEP' if ok else 'DROP'} ({reason})")
+        print(
+            f"  {lbl:<12} | {txt!r:<22} | score={sc:.2f} -> {'KEEP' if ok else 'DROP'} ({reason})"
+        )

@@ -23,7 +23,11 @@ from transformers import AutoTokenizer, get_cosine_schedule_with_warmup
 from models import MMBertBackbone, SecurityHead
 from models._config import load_config, resolve_dtype
 from preprocessor import PreTokenizerNormalizer
-from training.dataset import MultiTaskCollator, MultiTaskSecurityDataset, load_security_splits
+from training.dataset import (
+    MultiTaskCollator,
+    MultiTaskSecurityDataset,
+    load_security_splits,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -55,13 +59,21 @@ def build_optimizer_and_scheduler(
     else:
         backbone_trainable = [p for p in backbone.parameters() if p.requires_grad]
         param_groups = [
-            {"params": backbone_trainable, "lr": float(train_cfg["phase2_backbone_lr"])},
-            {"params": security_head.parameters(), "lr": float(train_cfg["phase2_head_lr"])},
+            {
+                "params": backbone_trainable,
+                "lr": float(train_cfg["phase2_backbone_lr"]),
+            },
+            {
+                "params": security_head.parameters(),
+                "lr": float(train_cfg["phase2_head_lr"]),
+            },
         ]
 
     optimizer = torch.optim.AdamW(param_groups, weight_decay=weight_decay)
 
-    updates_per_epoch = max(1, (steps_per_epoch + grad_accum_steps - 1) // grad_accum_steps)
+    updates_per_epoch = max(
+        1, (steps_per_epoch + grad_accum_steps - 1) // grad_accum_steps
+    )
     total_steps = max(1, updates_per_epoch * num_epochs)
     warmup_steps = int(total_steps * float(train_cfg["warmup_ratio"]))
 
@@ -102,7 +114,9 @@ def train_one_epoch(
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
         labels = batch["label_sec"].to(device, non_blocking=True)
 
-        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with torch.amp.autocast(
+            device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+        ):
             emb = backbone(input_ids, attention_mask)
             logits = security_head(emb["cls_embedding"])
             loss = loss_weight * criterion(logits, labels)
@@ -116,7 +130,10 @@ def train_one_epoch(
         is_update_step = (step % grad_accum_steps == 0) or (step == len(loader))
         if is_update_step:
             trainable_params = [
-                p for group in optimizer.param_groups for p in group["params"] if p.requires_grad
+                p
+                for group in optimizer.param_groups
+                for p in group["params"]
+                if p.requires_grad
             ]
             torch.nn.utils.clip_grad_norm_(trainable_params, max_grad_norm)
             optimizer.step()
@@ -157,7 +174,9 @@ def evaluate(
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
         labels = batch["label_sec"].to(device, non_blocking=True)
 
-        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with torch.amp.autocast(
+            device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+        ):
             emb = backbone(input_ids, attention_mask)
             logits = security_head(emb["cls_embedding"])
             loss = criterion(logits.float(), labels)
@@ -188,12 +207,16 @@ def evaluate(
 
     per_bucket: dict[str, dict[str, float]] = {}
     for bucket, group in eval_df.groupby("bucket"):
-        per_bucket[str(bucket)] = _compute_metrics(group["label"].tolist(), group["pred"].tolist())
+        per_bucket[str(bucket)] = _compute_metrics(
+            group["label"].tolist(), group["pred"].tolist()
+        )
     metrics["per_bucket"] = per_bucket
 
     per_source: dict[str, dict[str, float]] = {}
     for source, group in eval_df.groupby("source"):
-        per_source[str(source)] = _compute_metrics(group["label"].tolist(), group["pred"].tolist())
+        per_source[str(source)] = _compute_metrics(
+            group["label"].tolist(), group["pred"].tolist()
+        )
     metrics["per_source"] = per_source
 
     if return_probs:
@@ -201,7 +224,9 @@ def evaluate(
     return metrics
 
 
-def checkpoint_score(val_metrics: dict, target_max_fpr: float) -> tuple[int, float, float]:
+def checkpoint_score(
+    val_metrics: dict, target_max_fpr: float
+) -> tuple[int, float, float]:
     """
     Rank checkpoints with an FPR constraint:
       1) Feasible (val_fpr <= target_max_fpr) beats infeasible.
@@ -235,10 +260,15 @@ def calibrate_threshold(
             feasible.append((thresh, m))
 
     if feasible:
-        best_thresh, best_m = max(feasible, key=lambda item: (item[1]["recall"], item[1]["macro_f1"], -item[0]))
+        best_thresh, best_m = max(
+            feasible,
+            key=lambda item: (item[1]["recall"], item[1]["macro_f1"], -item[0]),
+        )
         return best_thresh, best_m
 
-    best_thresh, best_m = min(all_scored, key=lambda item: (item[1]["fpr"], -item[1]["recall"], item[0]))
+    best_thresh, best_m = min(
+        all_scored, key=lambda item: (item[1]["fpr"], -item[1]["recall"], item[0])
+    )
     return best_thresh, best_m
 
 
@@ -324,7 +354,10 @@ def build_checkpoint_path(
     if val_metrics:
         f1 = val_metrics["macro_f1"]
         fpr = val_metrics["fpr"]
-        return ckpt_dir / f"{session_id}_p{phase}e{epoch}_f1-{f1:.4f}_fpr-{fpr:.4f}{suffix}"
+        return (
+            ckpt_dir
+            / f"{session_id}_p{phase}e{epoch}_f1-{f1:.4f}_fpr-{fpr:.4f}{suffix}"
+        )
     return ckpt_dir / f"{session_id}_p{phase}e{epoch}{suffix}"
 
 
@@ -417,22 +450,36 @@ def save_checkpoint(
             "phase": phase,
             "epoch": epoch,
             "threshold": float(threshold),
-            "checkpoint_dtype": str(save_dtype) if save_dtype is not None else "float32",
+            "checkpoint_dtype": str(save_dtype)
+            if save_dtype is not None
+            else "float32",
             "val_metrics": val_metrics,
             "config": config,
             "backbone_state_dict": _cast_state_dict(backbone.state_dict(), save_dtype),
-            "security_head_state_dict": _cast_state_dict(security_head.state_dict(), save_dtype),
+            "security_head_state_dict": _cast_state_dict(
+                security_head.state_dict(), save_dtype
+            ),
         },
         path,
     )
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train Head 1 (Text Security Detection).")
-    parser.add_argument("--config", type=Path, default=None, help="Optional path to config.yaml")
-    parser.add_argument("--batch-size", type=int, default=None, help="Override training batch size")
-    parser.add_argument("--phase1-epochs", type=int, default=None, help="Override Phase 1 epochs")
-    parser.add_argument("--phase2-epochs", type=int, default=None, help="Override Phase 2 epochs")
+    parser = argparse.ArgumentParser(
+        description="Train Head 1 (Text Security Detection)."
+    )
+    parser.add_argument(
+        "--config", type=Path, default=None, help="Optional path to config.yaml"
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=None, help="Override training batch size"
+    )
+    parser.add_argument(
+        "--phase1-epochs", type=int, default=None, help="Override Phase 1 epochs"
+    )
+    parser.add_argument(
+        "--phase2-epochs", type=int, default=None, help="Override Phase 2 epochs"
+    )
     parser.add_argument(
         "--no-prompt",
         action="store_true",
@@ -457,7 +504,10 @@ def main() -> None:
     set_seed(int(train_cfg["seed"]))
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp_dtype = resolve_dtype(model_cfg["dtype"]) or torch.bfloat16
-    print(f"[*] Device: {device}" + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else ""))
+    print(
+        f"[*] Device: {device}"
+        + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "")
+    )
 
     # 1. Load stratified train/val splits and untouched held-out test set
     train_path = PROJECT_ROOT / train_cfg["train_parquet"]
@@ -468,18 +518,28 @@ def main() -> None:
         val_split=float(train_cfg["val_split"]),
         seed=int(train_cfg["seed"]),
     )
-    print(f"[*] Splits: train={len(train_df):,}, val={len(val_df):,}, test={len(test_df):,}")
+    print(
+        f"[*] Splits: train={len(train_df):,}, val={len(val_df):,}, test={len(test_df):,}"
+    )
 
     # 2. Build datasets and dynamic-padding DataLoaders
     normalizer = PreTokenizerNormalizer() if train_cfg["normalize_prompts"] else None
     wrap_user_role = bool(train_cfg["wrap_user_role"])
 
     tokenizer = AutoTokenizer.from_pretrained(model_cfg["name"])
-    collator = MultiTaskCollator(tokenizer=tokenizer, max_length=int(train_cfg["max_length"]))
+    collator = MultiTaskCollator(
+        tokenizer=tokenizer, max_length=int(train_cfg["max_length"])
+    )
 
-    train_ds = MultiTaskSecurityDataset(train_df, normalizer=normalizer, wrap_user_role=wrap_user_role)
-    val_ds = MultiTaskSecurityDataset(val_df, normalizer=normalizer, wrap_user_role=wrap_user_role)
-    test_ds = MultiTaskSecurityDataset(test_df, normalizer=normalizer, wrap_user_role=wrap_user_role)
+    train_ds = MultiTaskSecurityDataset(
+        train_df, normalizer=normalizer, wrap_user_role=wrap_user_role
+    )
+    val_ds = MultiTaskSecurityDataset(
+        val_df, normalizer=normalizer, wrap_user_role=wrap_user_role
+    )
+    test_ds = MultiTaskSecurityDataset(
+        test_df, normalizer=normalizer, wrap_user_role=wrap_user_role
+    )
 
     batch_size = int(train_cfg["batch_size"])
     num_workers = int(train_cfg["num_workers"])
@@ -540,7 +600,11 @@ def main() -> None:
     target_max_val_fpr = float(train_cfg.get("target_max_val_fpr", 0.01))
     calibration_target_fpr = float(train_cfg.get("calibration_target_fpr", 0.005))
     save_dtype = resolve_dtype(train_cfg.get("checkpoint_dtype", "bfloat16"))
-    prompt_timeout = 0.0 if args.no_prompt else float(train_cfg.get("checkpoint_prompt_timeout", 5.0))
+    prompt_timeout = (
+        0.0
+        if args.no_prompt
+        else float(train_cfg.get("checkpoint_prompt_timeout", 5.0))
+    )
 
     session_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     session_id = build_session_id(model_cfg, train_cfg, session_ts)
@@ -564,8 +628,12 @@ def main() -> None:
             continue
 
         backbone.set_training_phase(phase)
-        trainable_count = sum(p.numel() for p in backbone.parameters() if p.requires_grad)
-        head_count = sum(p.numel() for p in security_head.parameters() if p.requires_grad)
+        trainable_count = sum(
+            p.numel() for p in backbone.parameters() if p.requires_grad
+        )
+        head_count = sum(
+            p.numel() for p in security_head.parameters() if p.requires_grad
+        )
         print(
             f"\n=== Phase {phase} ({num_epochs} epochs) | "
             f"Backbone trainable params: {trainable_count:,} | Head params: {head_count:,} ==="
@@ -656,14 +724,20 @@ def main() -> None:
                             best_auto_ckpt_path.unlink()
                         best_auto_ckpt_path = new_ckpt_path
                     best_ckpt_path = new_ckpt_path
-                    tag = "manual" if is_manual_override else ("feasible" if score[0] == 1 else "min-fpr")
+                    tag = (
+                        "manual"
+                        if is_manual_override
+                        else ("feasible" if score[0] == 1 else "min-fpr")
+                    )
                     print(
                         f"    [*] Saved checkpoint ({tag}) -> {best_ckpt_path.name} "
                         f"(fpr={val_metrics['fpr']:.4f}, recall={val_metrics['recall']:.4f}, "
                         f"macro_f1={val_metrics['macro_f1']:.4f})"
                     )
             else:
-                print(f"Phase {phase} Epoch {epoch}/{num_epochs} | train_loss={train_loss:.4f}")
+                print(
+                    f"Phase {phase} Epoch {epoch}/{num_epochs} | train_loss={train_loss:.4f}"
+                )
                 choice = prompt_checkpoint_decision(
                     f"    Save checkpoint? [y/n, Enter=auto (AUTO: SAVE) | {prompt_timeout:g}s timeout]: ",
                     timeout=prompt_timeout,
@@ -671,7 +745,9 @@ def main() -> None:
                 if choice == "n":
                     print("    [*] Skipped checkpoint save (manual).")
                 else:
-                    new_ckpt_path = build_checkpoint_path(ckpt_dir, session_id, phase, epoch, {})
+                    new_ckpt_path = build_checkpoint_path(
+                        ckpt_dir, session_id, phase, epoch, {}
+                    )
                     save_checkpoint(
                         path=new_ckpt_path,
                         backbone=backbone,
@@ -744,7 +820,9 @@ def main() -> None:
         amp_dtype=amp_dtype,
         threshold=0.5,
     )
-    print_metrics_table("HELD-OUT TEST EVALUATION (test.parquet @ threshold=0.50)", test_metrics_default)
+    print_metrics_table(
+        "HELD-OUT TEST EVALUATION (test.parquet @ threshold=0.50)", test_metrics_default
+    )
 
     test_metrics_calibrated = test_metrics_default
     if calibrated_threshold != 0.5:
@@ -770,7 +848,9 @@ def main() -> None:
                 "session_id": session_id,
                 "timestamp": session_ts,
                 "checkpoint": best_ckpt_path.name if best_ckpt_path else None,
-                "checkpoint_dtype": str(save_dtype) if save_dtype is not None else "float32",
+                "checkpoint_dtype": str(save_dtype)
+                if save_dtype is not None
+                else "float32",
                 "calibrated_threshold": calibrated_threshold,
                 "calibrated_val_metrics": calibrated_val_metrics,
                 "test_at_0_50": test_metrics_default,

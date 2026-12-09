@@ -21,11 +21,11 @@ OUT_PARQUET = OUT_DIR / "pii_raw_combined.parquet"
 OUT_LABEL_INVENTORY = OUT_DIR / "raw_label_inventory.json"
 
 TARGET_COUNTS = {
-    "nemotron_pii": 10_000,         # Natural English prose, forms, emails
-    "maskara_indian_pii": 8_000,    # Indian PII (PAN/Aadhaar/Hinglish) + API keys + hard negatives
-    "ai4privacy_openpii": 4_000,    # Multilingual / Indic (Devanagari + global scripts)
-    "clean_negative_code": 2_000,   # O-only developer/code prompts
-    "clean_negative_chat": 2_000,   # O-only general chat prompts
+    "nemotron_pii": 10_000,  # Natural English prose, forms, emails
+    "maskara_indian_pii": 8_000,  # Indian PII (PAN/Aadhaar/Hinglish) + API keys + hard negatives
+    "ai4privacy_openpii": 4_000,  # Multilingual / Indic (Devanagari + global scripts)
+    "clean_negative_code": 2_000,  # O-only developer/code prompts
+    "clean_negative_chat": 2_000,  # O-only general chat prompts
 }
 
 # Language quotas for the 4,000-row multilingual slice from ai4privacy
@@ -68,7 +68,9 @@ def text_hash(text: str) -> str:
     return hashlib.sha1(" ".join(text.split()).lower().encode("utf-8")).hexdigest()
 
 
-def parse_and_validate_spans(text: str, raw_spans: Any) -> tuple[list[dict[str, Any]], int]:
+def parse_and_validate_spans(
+    text: str, raw_spans: Any
+) -> tuple[list[dict[str, Any]], int]:
     """Parses raw span structures and drops only mathematically out-of-bounds spans."""
     if raw_spans is None:
         return [], 0
@@ -82,7 +84,7 @@ def parse_and_validate_spans(text: str, raw_spans: Any) -> tuple[list[dict[str, 
         except json.JSONDecodeError:
             try:
                 raw_spans = ast.literal_eval(raw_spans)
-            except (ValueError, SyntaxError):
+            except ValueError, SyntaxError:
                 return [], 1
 
     if not isinstance(raw_spans, list):
@@ -115,7 +117,9 @@ def parse_and_validate_spans(text: str, raw_spans: Any) -> tuple[list[dict[str, 
     return valid_spans, dropped
 
 
-def collect_nemotron(target: int, seen_hashes: set[str]) -> tuple[list[dict[str, Any]], int]:
+def collect_nemotron(
+    target: int, seen_hashes: set[str]
+) -> tuple[list[dict[str, Any]], int]:
     print(f"\n[1/5] Streaming nvidia/Nemotron-PII (target={target})...")
     ds = load_dataset("nvidia/Nemotron-PII", split="train", streaming=True).shuffle(
         seed=SEED, buffer_size=5_000
@@ -152,7 +156,9 @@ def collect_nemotron(target: int, seen_hashes: set[str]) -> tuple[list[dict[str,
     return rows, dropped_spans
 
 
-def collect_maskara(target: int, seen_hashes: set[str]) -> tuple[list[dict[str, Any]], int]:
+def collect_maskara(
+    target: int, seen_hashes: set[str]
+) -> tuple[list[dict[str, Any]], int]:
     print(f"\n[2/5] Streaming somukandula/maskara-indian-pii-200k (target={target})...")
     ds = load_dataset(
         "somukandula/maskara-indian-pii-200k", split="train", streaming=True
@@ -193,7 +199,9 @@ def collect_maskara(target: int, seen_hashes: set[str]) -> tuple[list[dict[str, 
 def collect_ai4privacy_multilingual(
     target: int, seen_hashes: set[str]
 ) -> tuple[list[dict[str, Any]], int]:
-    print(f"\n[3/5] Streaming ai4privacy/pii-masking-openpii-1.5m (target={target} non-English)...")
+    print(
+        f"\n[3/5] Streaming ai4privacy/pii-masking-openpii-1.5m (target={target} non-English)..."
+    )
     ds = load_dataset(
         "ai4privacy/pii-masking-openpii-1.5m", split="train", streaming=True
     ).shuffle(seed=SEED, buffer_size=5_000)
@@ -240,15 +248,21 @@ def collect_ai4privacy_multilingual(
             break
 
     pbar.close()
-    print(f"    Collected multilingual distribution: {dict(lang_counts.most_common(12))}")
+    print(
+        f"    Collected multilingual distribution: {dict(lang_counts.most_common(12))}"
+    )
     return rows, dropped_spans
 
 
-def collect_clean_code_negatives(target: int, seen_hashes: set[str]) -> list[dict[str, Any]]:
-    print(f"\n[4/5] Streaming sahil2801/CodeAlpaca-20k clean negatives (target={target})...")
-    ds = load_dataset("sahil2801/CodeAlpaca-20k", split="train", streaming=True).shuffle(
-        seed=SEED, buffer_size=5_000
+def collect_clean_code_negatives(
+    target: int, seen_hashes: set[str]
+) -> list[dict[str, Any]]:
+    print(
+        f"\n[4/5] Streaming sahil2801/CodeAlpaca-20k clean negatives (target={target})..."
     )
+    ds = load_dataset(
+        "sahil2801/CodeAlpaca-20k", split="train", streaming=True
+    ).shuffle(seed=SEED, buffer_size=5_000)
     rows = []
     pbar = tqdm(total=target, desc="clean_negative_code")
 
@@ -281,11 +295,15 @@ def collect_clean_code_negatives(target: int, seen_hashes: set[str]) -> list[dic
     return rows
 
 
-def collect_clean_chat_negatives(target: int, seen_hashes: set[str]) -> list[dict[str, Any]]:
-    print(f"\n[5/5] Streaming HuggingFaceH4/ultrachat_200k clean negatives (target={target})...")
-    ds = load_dataset("HuggingFaceH4/ultrachat_200k", split="train_sft", streaming=True).shuffle(
-        seed=SEED, buffer_size=5_000
+def collect_clean_chat_negatives(
+    target: int, seen_hashes: set[str]
+) -> list[dict[str, Any]]:
+    print(
+        f"\n[5/5] Streaming HuggingFaceH4/ultrachat_200k clean negatives (target={target})..."
     )
+    ds = load_dataset(
+        "HuggingFaceH4/ultrachat_200k", split="train_sft", streaming=True
+    ).shuffle(seed=SEED, buffer_size=5_000)
     rows = []
     pbar = tqdm(total=target, desc="clean_negative_chat")
 
@@ -333,13 +351,19 @@ def main() -> None:
     )
     all_rows.extend(maskara_rows)
 
-    openpii_rows, dropped_report["ai4privacy_openpii"] = collect_ai4privacy_multilingual(
-        TARGET_COUNTS["ai4privacy_openpii"], seen_hashes
+    openpii_rows, dropped_report["ai4privacy_openpii"] = (
+        collect_ai4privacy_multilingual(
+            TARGET_COUNTS["ai4privacy_openpii"], seen_hashes
+        )
     )
     all_rows.extend(openpii_rows)
 
-    all_rows.extend(collect_clean_code_negatives(TARGET_COUNTS["clean_negative_code"], seen_hashes))
-    all_rows.extend(collect_clean_chat_negatives(TARGET_COUNTS["clean_negative_chat"], seen_hashes))
+    all_rows.extend(
+        collect_clean_code_negatives(TARGET_COUNTS["clean_negative_code"], seen_hashes)
+    )
+    all_rows.extend(
+        collect_clean_chat_negatives(TARGET_COUNTS["clean_negative_chat"], seen_hashes)
+    )
 
     # Deterministic shuffle before saving
     rng = random.Random(SEED)
@@ -380,13 +404,17 @@ def main() -> None:
         json.dump(inventory, f, indent=2, ensure_ascii=False)
 
     print("\n" + "=" * 70)
-    print(f"Saved Parquet : {OUT_PARQUET} ({OUT_PARQUET.stat().st_size / (1024**2):.2f} MB)")
+    print(
+        f"Saved Parquet : {OUT_PARQUET} ({OUT_PARQUET.stat().st_size / (1024**2):.2f} MB)"
+    )
     print(f"Saved Summary : {OUT_LABEL_INVENTORY}")
     print(f"Total Rows    : {len(all_rows):,}")
     print(f"Rows/Source   : {dict(source_counts)}")
     print(f"Zero-Span Rows: {dict(empty_span_counts)}")
     print(f"Dropped Spans : {dropped_report}")
-    print(f"Unique Labels : {len(global_labels)} (Top 20: {global_labels.most_common(20)})")
+    print(
+        f"Unique Labels : {len(global_labels)} (Top 20: {global_labels.most_common(20)})"
+    )
     print("=" * 70)
 
 

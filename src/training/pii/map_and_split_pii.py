@@ -93,11 +93,19 @@ def _parse_spans(raw_spans: Any) -> list[dict[str, Any]]:
         if isinstance(item, dict):
             lbl = item.get("label") or item.get("entity_group") or item.get("type")
             if isinstance(lbl, str) and lbl.strip():
-                out.append({"start": int(item["start"]), "end": int(item["end"]), "label": lbl.strip()})
+                out.append(
+                    {
+                        "start": int(item["start"]),
+                        "end": int(item["end"]),
+                        "label": lbl.strip(),
+                    }
+                )
     return out
 
 
-def extract_label_inventory(rows: list[dict[str, Any]], max_examples: int = 3) -> tuple[Counter[str], dict[str, Counter[str]], dict[str, list[str]]]:
+def extract_label_inventory(
+    rows: list[dict[str, Any]], max_examples: int = 3
+) -> tuple[Counter[str], dict[str, Counter[str]], dict[str, list[str]]]:
     global_counts: Counter[str] = Counter()
     by_source: dict[str, Counter[str]] = defaultdict(Counter)
     examples: dict[str, list[str]] = defaultdict(list)
@@ -125,9 +133,13 @@ def print_label_inventory(
 ) -> None:
     print(f"\n=== UNIQUE RAW PII LABELS FOUND ({len(global_counts)}) ===")
     print(f"Target 7 Labels: {', '.join(TARGET_LABELS)} (or DROP / null to ignore)")
-    print(f"  {'#':>3}  {'Raw Label':<32} {'Count':>7}  {'Sources':<28} {'Sample Spans'}")
+    print(
+        f"  {'#':>3}  {'Raw Label':<32} {'Count':>7}  {'Sources':<28} {'Sample Spans'}"
+    )
     for idx, (lbl, cnt) in enumerate(global_counts.most_common(), start=1):
-        srcs = ",".join(f"{s.split('_')[0]}({c})" for s, c in by_source[lbl].most_common())
+        srcs = ",".join(
+            f"{s.split('_')[0]}({c})" for s, c in by_source[lbl].most_common()
+        )
         ex_str = " | ".join(repr(e) for e in examples[lbl])
         print(f"  {idx:>3}  {lbl:<32} {cnt:>7,}  {srcs:<28} {ex_str}")
 
@@ -146,7 +158,11 @@ def write_mapping_template(
             prev = json.load(f)
         existing_mapping = prev.get("mapping", {})
         if prev.get("target_labels"):
-            target_labels = [str(lbl).strip().upper() for lbl in prev["target_labels"] if str(lbl).strip()]
+            target_labels = [
+                str(lbl).strip().upper()
+                for lbl in prev["target_labels"]
+                if str(lbl).strip()
+            ]
 
     mapping: dict[str, Any] = {}
     details: dict[str, Any] = {}
@@ -184,7 +200,9 @@ def load_and_validate_mapping(
         data = json.load(f)
 
     raw_targets = data.get("target_labels") or list(TARGET_LABELS)
-    target_labels = tuple(dict.fromkeys(str(t).strip().upper() for t in raw_targets if str(t).strip()))
+    target_labels = tuple(
+        dict.fromkeys(str(t).strip().upper() for t in raw_targets if str(t).strip())
+    )
     target_set = set(target_labels)
 
     raw_map: dict[str, Any] = data.get("mapping", data)
@@ -223,7 +241,8 @@ def load_and_validate_mapping(
         else:
             raise RuntimeError(
                 f"{len(unassigned)} raw label(s) in {mapping_path} are still '{TODO_TOKEN}' or missing:\n"
-                f"  {unassigned[:20]}" + (" ..." if len(unassigned) > 20 else "")
+                f"  {unassigned[:20]}"
+                + (" ..." if len(unassigned) > 20 else "")
                 + "\nAssign each to a label in 'target_labels' (or 'DROP' / null) and re-run."
             )
 
@@ -236,7 +255,10 @@ def _resolve_non_overlapping(spans: list[dict[str, Any]]) -> list[dict[str, Any]
         return []
     # Deduplicate identical (start, end, label), then prefer longer span first on overlaps.
     deduped = {(s["start"], s["end"], s["label"]): s for s in spans}
-    ordered = sorted(deduped.values(), key=lambda s: (s["start"], -(s["end"] - s["start"]), s["label"]))
+    ordered = sorted(
+        deduped.values(),
+        key=lambda s: (s["start"], -(s["end"] - s["start"]), s["label"]),
+    )
 
     kept: list[dict[str, Any]] = []
     for sp in ordered:
@@ -274,7 +296,9 @@ def apply_mapping_and_split(
             if mapped_lbl is None:
                 dropped_raw_spans += 1
                 continue
-            new_spans.append({"start": int(sp["start"]), "end": int(sp["end"]), "label": mapped_lbl})
+            new_spans.append(
+                {"start": int(sp["start"]), "end": int(sp["end"]), "label": mapped_lbl}
+            )
 
         clean_spans = _resolve_non_overlapping(new_spans)
         overlap_resolved += len(new_spans) - len(clean_spans)
@@ -310,9 +334,13 @@ def apply_mapping_and_split(
     # Multi-stage singleton fallback so train_test_split never sees a class of size < 2:
     # 1) source::primary -> primary  2) primary -> __RARE__  3) __RARE__ (if count < 2) -> most common stratum
     key_counts = Counter(strat_keys)
-    safe_strat_keys = [k if key_counts[k] >= 2 else pri for k, pri in zip(strat_keys, primaries)]
+    safe_strat_keys = [
+        k if key_counts[k] >= 2 else pri for k, pri in zip(strat_keys, primaries)
+    ]
     safe_counts = Counter(safe_strat_keys)
-    safe_strat_keys = [k if safe_counts[k] >= 2 else "__RARE__" for k in safe_strat_keys]
+    safe_strat_keys = [
+        k if safe_counts[k] >= 2 else "__RARE__" for k in safe_strat_keys
+    ]
     final_counts = Counter(safe_strat_keys)
     if final_counts.get("__RARE__", 0) == 1:
         top_key = final_counts.most_common(1)[0][0]
@@ -333,17 +361,31 @@ def apply_mapping_and_split(
     # Verify zero text leakage across train & test
     tr_hashes = {_text_hash(r["text"]) for r in train_rows}
     te_hashes = {_text_hash(r["text"]) for r in test_rows}
-    assert tr_hashes.isdisjoint(te_hashes), "Text hash overlap detected between train and test!"
+    assert tr_hashes.isdisjoint(te_hashes), (
+        "Text hash overlap detected between train and test!"
+    )
 
     train_out.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(pa.Table.from_pylist(train_rows, schema=PARQUET_SCHEMA), train_out, compression="zstd")
-    pq.write_table(pa.Table.from_pylist(test_rows, schema=PARQUET_SCHEMA), test_out, compression="zstd")
+    pq.write_table(
+        pa.Table.from_pylist(train_rows, schema=PARQUET_SCHEMA),
+        train_out,
+        compression="zstd",
+    )
+    pq.write_table(
+        pa.Table.from_pylist(test_rows, schema=PARQUET_SCHEMA),
+        test_out,
+        compression="zstd",
+    )
 
     print("\n" + "=" * 72)
     print("HEAD 3 PII DATASET MAPPING & 85/15 SPLIT COMPLETE")
     print("=" * 72)
-    print(f"Total rows      : {len(mapped_rows):,} -> Train: {len(train_rows):,} ({len(train_rows)/len(mapped_rows):.1%}) | Test: {len(test_rows):,} ({len(test_rows)/len(mapped_rows):.1%})")
-    print(f"Dropped spans   : {dropped_raw_spans:,} | Overlapping spans resolved: {overlap_resolved:,}")
+    print(
+        f"Total rows      : {len(mapped_rows):,} -> Train: {len(train_rows):,} ({len(train_rows) / len(mapped_rows):.1%}) | Test: {len(test_rows):,} ({len(test_rows) / len(mapped_rows):.1%})"
+    )
+    print(
+        f"Dropped spans   : {dropped_raw_spans:,} | Overlapping spans resolved: {overlap_resolved:,}"
+    )
     print(f"Saved Train     : {train_out}")
     print(f"Saved Test      : {test_out}")
 
@@ -359,7 +401,9 @@ def apply_mapping_and_split(
     print("\nSpan Counts per Canonical Label:")
     print(f"  {'Label':<14} {'Train':>8} {'Test':>8} {'Total':>8}")
     for lbl in target_labels:
-        print(f"  {lbl:<14} {tr_c[lbl]:>8,} {te_c[lbl]:>8,} {tr_c[lbl] + te_c[lbl]:>8,}")
+        print(
+            f"  {lbl:<14} {tr_c[lbl]:>8,} {te_c[lbl]:>8,} {tr_c[lbl] + te_c[lbl]:>8,}"
+        )
 
     tr_zero = sum(1 for r in train_rows if r["num_spans"] == 0)
     te_zero = sum(1 for r in test_rows if r["num_spans"] == 0)
@@ -368,13 +412,43 @@ def apply_mapping_and_split(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Inspect raw PII labels, apply 7-class mapping, and split 85/15.")
-    parser.add_argument("--input", type=Path, default=DEFAULT_INPUT_PARQUET, help="Path to pii_raw_combined.parquet")
-    parser.add_argument("--mapping", type=Path, default=DEFAULT_MAPPING_PATH, help="Path to label_mapping.json")
-    parser.add_argument("--train-out", type=Path, default=DEFAULT_TRAIN_OUT, help="Output train.parquet path")
-    parser.add_argument("--test-out", type=Path, default=DEFAULT_TEST_OUT, help="Output test.parquet path")
-    parser.add_argument("--inspect", action="store_true", help="Print unique raw labels and create/refresh mapping template")
-    parser.add_argument("--drop-todo", action="store_true", help="Treat any remaining 'TODO' labels as DROP when splitting")
+    parser = argparse.ArgumentParser(
+        description="Inspect raw PII labels, apply 7-class mapping, and split 85/15."
+    )
+    parser.add_argument(
+        "--input",
+        type=Path,
+        default=DEFAULT_INPUT_PARQUET,
+        help="Path to pii_raw_combined.parquet",
+    )
+    parser.add_argument(
+        "--mapping",
+        type=Path,
+        default=DEFAULT_MAPPING_PATH,
+        help="Path to label_mapping.json",
+    )
+    parser.add_argument(
+        "--train-out",
+        type=Path,
+        default=DEFAULT_TRAIN_OUT,
+        help="Output train.parquet path",
+    )
+    parser.add_argument(
+        "--test-out",
+        type=Path,
+        default=DEFAULT_TEST_OUT,
+        help="Output test.parquet path",
+    )
+    parser.add_argument(
+        "--inspect",
+        action="store_true",
+        help="Print unique raw labels and create/refresh mapping template",
+    )
+    parser.add_argument(
+        "--drop-todo",
+        action="store_true",
+        help="Treat any remaining 'TODO' labels as DROP when splitting",
+    )
     return parser.parse_args()
 
 
@@ -385,9 +459,13 @@ def main() -> None:
 
     if args.inspect or not args.mapping.exists():
         print_label_inventory(global_counts, by_source, examples)
-        write_mapping_template(args.mapping, global_counts, by_source, examples, preserve_existing=True)
+        write_mapping_template(
+            args.mapping, global_counts, by_source, examples, preserve_existing=True
+        )
         print(f"\n[*] Wrote editable label mapping template -> {args.mapping}")
-        print("[*] Edit 'mapping' values to one of the 7 target labels (or 'DROP' / null), then re-run this script.")
+        print(
+            "[*] Edit 'mapping' values to one of the 7 target labels (or 'DROP' / null), then re-run this script."
+        )
         return
 
     mapping, target_labels = load_and_validate_mapping(

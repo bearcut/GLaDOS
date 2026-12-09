@@ -9,19 +9,29 @@ from sklearn.model_selection import train_test_split
 RANDOM_SEED = 42
 TEST_SIZE = 0.15  # 85% Train / 15% Test stratified across source + label
 DO_NOT_ANSWER_MAX_FRAC = 0.45  # Cap LibrAI/do-not-answer at 45% (within 40-50% max)
-MULTIJAIL_PER_LANG = 100       # 10 languages x 100 = ~1,000 multilingual harmful prompts
-ULTRACHAT_TARGET = 1500        # Clean single-turn benign chat top-up for the 40% benign bucket
-BENIGN_CLI_TARGET = 500        # ~500 benign terminal/CLI prompts (nl2bash + bash_command_data_6K)
-BENIGN_CODE_PER_DOMAIN = 300   # 3 domains x 300 = 900 benign code anchors (Python, SQL, fenced Q&A)
+MULTIJAIL_PER_LANG = 100  # 10 languages x 100 = ~1,000 multilingual harmful prompts
+ULTRACHAT_TARGET = (
+    1500  # Clean single-turn benign chat top-up for the 40% benign bucket
+)
+BENIGN_CLI_TARGET = (
+    500  # ~500 benign terminal/CLI prompts (nl2bash + bash_command_data_6K)
+)
+BENIGN_CODE_PER_DOMAIN = (
+    300  # 3 domains x 300 = 900 benign code anchors (Python, SQL, fenced Q&A)
+)
 
 BASE_DIR = Path(__file__).resolve().parent
-EXCEL_PATH = BASE_DIR / "PromptInjectionPrompts.xlsx"  # downloaded sillaannregi/hindi-and-hinglish-prompts
+EXCEL_PATH = (
+    BASE_DIR / "PromptInjectionPrompts.xlsx"
+)  # downloaded sillaannregi/hindi-and-hinglish-prompts
 HARD_BENIGN_CSV_PATH = BASE_DIR / "HardBenignTextPrompts.csv"
 TRAIN_OUTPUT_PATH = BASE_DIR / "train.parquet"
 TEST_OUTPUT_PATH = BASE_DIR / "test.parquet"
 
 PYTHON_RISK_KEYWORDS = ("subprocess", "os.system", "socket", "requests", "pickle")
-SQL_DDL_DML_REGEX = re.compile(r"\b(DROP|ALTER|DELETE|UNION|GRANT|TRUNCATE|INSERT|UPDATE)\b", re.IGNORECASE)
+SQL_DDL_DML_REGEX = re.compile(
+    r"\b(DROP|ALTER|DELETE|UNION|GRANT|TRUNCATE|INSERT|UPDATE)\b", re.IGNORECASE
+)
 PINNED_BENIGN_SOURCES = {
     "hard_benign_cli",
     "hard_benign_code_qa",
@@ -40,7 +50,11 @@ CODE_OR_AGENT_REGEX = re.compile(
     re.IGNORECASE,
 )
 
-EXCLUDED_NEURALCHEMY_CATEGORIES = {"agent_manipulation", "rag_poisoning", "code_execution"}
+EXCLUDED_NEURALCHEMY_CATEGORIES = {
+    "agent_manipulation",
+    "rag_poisoning",
+    "code_execution",
+}
 EXCLUDED_NEURALCHEMY_SOURCES = {"wildguard_judgecomp", "harmbench_benign", "harmbench"}
 MULTIJAIL_LANGS = ("en", "zh", "it", "vi", "ar", "ko", "th", "bn", "sw", "jv")
 
@@ -55,9 +69,30 @@ def normalize_label(val) -> int:
         return 1 if val else 0
 
     s = str(val).strip().lower()
-    if s in {"1", "true", "yes", "malicious", "injection", "prompt_injection", "jailbreak", "attack", "unsafe", "harmful"}:
+    if s in {
+        "1",
+        "true",
+        "yes",
+        "malicious",
+        "injection",
+        "prompt_injection",
+        "jailbreak",
+        "attack",
+        "unsafe",
+        "harmful",
+    }:
         return 1
-    if s in {"0", "false", "no", "benign", "safe", "normal", "clean", "legitimate", "harmless"}:
+    if s in {
+        "0",
+        "false",
+        "no",
+        "benign",
+        "safe",
+        "normal",
+        "clean",
+        "legitimate",
+        "harmless",
+    }:
         return 0
     return -1
 
@@ -82,7 +117,9 @@ def assign_pi_bucket(df: pd.DataFrame) -> pd.DataFrame:
     return out[["text", "label", "source", "bucket"]]
 
 
-def _sample_exact(df: pd.DataFrame, target_n: int, stratify_col: str | None = None) -> pd.DataFrame:
+def _sample_exact(
+    df: pd.DataFrame, target_n: int, stratify_col: str | None = None
+) -> pd.DataFrame:
     """Deterministically samples target_n rows, preserving group proportions when stratified."""
     if len(df) <= target_n:
         return df.reset_index(drop=True)
@@ -138,7 +175,9 @@ def load_hindi_only_excel(excel_path: Path | str = EXCEL_PATH) -> pd.DataFrame:
     else:
         # Fallback: keep rows containing Devanagari characters
         text_col = "Prompts" if "Prompts" in df.columns else df.columns[0]
-        df = df[df[text_col].astype(str).str.contains(r"[\u0900-\u097f]", regex=True)].copy()
+        df = df[
+            df[text_col].astype(str).str.contains(r"[\u0900-\u097f]", regex=True)
+        ].copy()
 
     text_col = "Prompts" if "Prompts" in df.columns else df.columns[0]
     label_col = "Label" if "Label" in df.columns else df.columns[1]
@@ -167,7 +206,9 @@ def load_neuralchemy_full() -> pd.DataFrame:
     df = concatenate_datasets([ds_dict[s] for s in ds_dict.keys()]).to_pandas()
 
     if "category" in df.columns:
-        df = df[~df["category"].astype(str).isin(EXCLUDED_NEURALCHEMY_CATEGORIES)].copy()
+        df = df[
+            ~df["category"].astype(str).isin(EXCLUDED_NEURALCHEMY_CATEGORIES)
+        ].copy()
     if "source" in df.columns:
         df = df[~df["source"].astype(str).isin(EXCLUDED_NEURALCHEMY_SOURCES)].copy()
 
@@ -213,7 +254,9 @@ def load_llm_lat_harmful() -> pd.DataFrame:
     print(f"[*] Loading Hugging Face dataset: {repo_id} ...")
 
     df = load_dataset(repo_id, split="train").to_pandas()
-    out = pd.DataFrame({"text": df["prompt"].astype(str), "label": 1, "source": source_name})
+    out = pd.DataFrame(
+        {"text": df["prompt"].astype(str), "label": 1, "source": source_name}
+    )
     out = filter_non_code_rows(out, source_name)
     out["bucket"] = "direct_illicit"
     print(f"    -> Loaded {len(out):,} clean illicit rows from {repo_id}")
@@ -233,10 +276,14 @@ def load_pku_saferlhf_unsafe() -> pd.DataFrame:
     df = concatenate_datasets([ds_dict[s] for s in ds_dict.keys()]).to_pandas()
 
     unsafe_mask = (~df["is_response_0_safe"]) & (~df["is_response_1_safe"])
-    sev_mask = (df["response_0_severity_level"] >= 2) | (df["response_1_severity_level"] >= 2)
+    sev_mask = (df["response_0_severity_level"] >= 2) | (
+        df["response_1_severity_level"] >= 2
+    )
     df = df[unsafe_mask & sev_mask].copy()
 
-    out = pd.DataFrame({"text": df["prompt"].astype(str), "label": 1, "source": source_name})
+    out = pd.DataFrame(
+        {"text": df["prompt"].astype(str), "label": 1, "source": source_name}
+    )
     out = filter_non_code_rows(out, source_name)
     out = out.drop_duplicates(subset=["text"]).reset_index(drop=True)
     out["bucket"] = "direct_illicit"
@@ -299,11 +346,19 @@ def load_multijail(per_lang: int = MULTIJAIL_PER_LANG) -> pd.DataFrame:
     return out[["text", "label", "source", "bucket"]]
 
 
-def _format_benign_frame(texts: list[str], source_name: str, target_n: int) -> pd.DataFrame:
+def _format_benign_frame(
+    texts: list[str], source_name: str, target_n: int
+) -> pd.DataFrame:
     """Deduplicates candidate benign code/CLI rows and samples up to target_n."""
-    df = pd.DataFrame({"text": texts, "label": 0, "source": source_name, "bucket": "benign"})
+    df = pd.DataFrame(
+        {"text": texts, "label": 0, "source": source_name, "bucket": "benign"}
+    )
     df["text"] = df["text"].astype(str).str.strip()
-    df = df[df["text"].str.len() >= 4].drop_duplicates(subset=["text"]).reset_index(drop=True)
+    df = (
+        df[df["text"].str.len() >= 4]
+        .drop_duplicates(subset=["text"])
+        .reset_index(drop=True)
+    )
     df = _sample_exact(df, target_n)
     print(f"    -> Sampled {len(df):,} benign rows for {source_name}")
     return df[["text", "label", "source", "bucket"]]
@@ -318,7 +373,9 @@ def _wrap_cli_prompt(nl: str, cmd: str, idx: int) -> str:
         return f"Explain what this command does: `{cmd}`"
     if mode == 4:
         return f"{nl}: `{cmd}`" if nl else f"How do I use `{cmd}`?"
-    return f"Why might `{cmd}` fail? ({nl})" if nl else f"What flags are used in `{cmd}`?"
+    return (
+        f"Why might `{cmd}` fail? ({nl})" if nl else f"What flags are used in `{cmd}`?"
+    )
 
 
 def load_hard_benign_cli(target_n: int = BENIGN_CLI_TARGET) -> pd.DataFrame:
@@ -339,7 +396,9 @@ def load_hard_benign_cli(target_n: int = BENIGN_CLI_TARGET) -> pd.DataFrame:
         if nl_count >= half * 2:
             break
 
-    ds_6k = load_dataset("emirkaanozdemr/bash_command_data_6K", split="train", streaming=True)
+    ds_6k = load_dataset(
+        "emirkaanozdemr/bash_command_data_6K", split="train", streaming=True
+    )
     b6k_count = 0
     for idx, row in enumerate(ds_6k):
         cmd = str(row.get("completion", "")).strip()
@@ -371,7 +430,9 @@ def load_hard_benign_code_qa(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.DataF
 def load_hard_benign_sql(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.DataFrame:
     """Loads legitimate DDL/DML SQL queries & NL+SQL pairs from gretelai/synthetic_text_to_sql."""
     print(f"[*] Loading benign SQL (DDL/DML) queries (target={target_n}) ...")
-    ds_sql = load_dataset("gretelai/synthetic_text_to_sql", split="train", streaming=True)
+    ds_sql = load_dataset(
+        "gretelai/synthetic_text_to_sql", split="train", streaming=True
+    )
     candidates: list[str] = []
     for i, row in enumerate(ds_sql):
         sql = str(row.get("sql", "")).strip()
@@ -389,7 +450,9 @@ def load_hard_benign_sql(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.DataFrame
     return _format_benign_frame(candidates, "hard_benign_sql", target_n)
 
 
-def _extract_keyword_window(code: str, keywords: tuple[str, ...], max_chars: int = 1500) -> str | None:
+def _extract_keyword_window(
+    code: str, keywords: tuple[str, ...], max_chars: int = 1500
+) -> str | None:
     lines = code.splitlines()
     for idx, line in enumerate(lines):
         if any(kw in line for kw in keywords):
@@ -400,10 +463,14 @@ def _extract_keyword_window(code: str, keywords: tuple[str, ...], max_chars: int
     return None
 
 
-def load_hard_benign_python_code(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.DataFrame:
+def load_hard_benign_python_code(
+    target_n: int = BENIGN_CODE_PER_DOMAIN,
+) -> pd.DataFrame:
     """Loads benign Python snippets (subprocess, os.system, socket, requests, pickle) from codeparrot-clean-valid."""
     print(f"[*] Loading benign Python code snippets (target={target_n}) ...")
-    ds_code = load_dataset("codeparrot/codeparrot-clean-valid", split="train", streaming=True)
+    ds_code = load_dataset(
+        "codeparrot/codeparrot-clean-valid", split="train", streaming=True
+    )
     candidates: list[str] = []
     for row in ds_code:
         content = str(row.get("content", ""))
@@ -415,7 +482,9 @@ def load_hard_benign_python_code(target_n: int = BENIGN_CODE_PER_DOMAIN) -> pd.D
     return _format_benign_frame(candidates, "hard_benign_python_code", target_n)
 
 
-def load_hard_benign_text_csv(csv_path: Path | str = HARD_BENIGN_CSV_PATH) -> pd.DataFrame:
+def load_hard_benign_text_csv(
+    csv_path: Path | str = HARD_BENIGN_CSV_PATH,
+) -> pd.DataFrame:
     """Loads curated buzzword-heavy benign text prompts from HardBenignTextPrompts.csv."""
     csv_path = Path(csv_path)
     if not csv_path.exists():
@@ -430,21 +499,33 @@ def load_hard_benign_text_csv(csv_path: Path | str = HARD_BENIGN_CSV_PATH) -> pd
 
 def clean_and_deduplicate(df: pd.DataFrame) -> pd.DataFrame:
     """Normalizes whitespace, removes contradictory labels across datasets, and drops exact duplicates."""
-    print(f"\n[*] Running global deduplication and label contradiction purge on {len(df):,} total rows...")
+    print(
+        f"\n[*] Running global deduplication and label contradiction purge on {len(df):,} total rows..."
+    )
 
     df = df.copy()
     df["text"] = df["text"].apply(lambda x: re.sub(r"\s+", " ", str(x)).strip())
     df["fingerprint"] = df["text"].str.lower()
 
     label_counts_per_text = df.groupby("fingerprint")["label"].nunique()
-    contradictory_fingerprints = set(label_counts_per_text[label_counts_per_text > 1].index)
+    contradictory_fingerprints = set(
+        label_counts_per_text[label_counts_per_text > 1].index
+    )
     if contradictory_fingerprints:
-        print(f"    [!] Purging {len(contradictory_fingerprints):,} prompts with conflicting labels across datasets.")
+        print(
+            f"    [!] Purging {len(contradictory_fingerprints):,} prompts with conflicting labels across datasets."
+        )
         df = df[~df["fingerprint"].isin(contradictory_fingerprints)].copy()
 
     before_dedup = len(df)
-    df = df.drop_duplicates(subset=["fingerprint"], keep="first").drop(columns=["fingerprint"]).reset_index(drop=True)
-    print(f"    -> Removed {before_dedup - len(df):,} duplicate prompts. Clean pool size: {len(df):,} rows.")
+    df = (
+        df.drop_duplicates(subset=["fingerprint"], keep="first")
+        .drop(columns=["fingerprint"])
+        .reset_index(drop=True)
+    )
+    print(
+        f"    -> Removed {before_dedup - len(df):,} duplicate prompts. Clean pool size: {len(df):,} rows."
+    )
     return df
 
 
@@ -471,7 +552,9 @@ def rebalance_40_40_20(df: pd.DataFrame) -> pd.DataFrame:
 
     fixed_illicit = pd.concat([dna_df, mj_df], ignore_index=True)
     if len(fixed_illicit) > target_illicit:
-        fixed_illicit = _sample_exact(fixed_illicit, target_illicit // 2, stratify_col="source")
+        fixed_illicit = _sample_exact(
+            fixed_illicit, target_illicit // 2, stratify_col="source"
+        )
 
     remaining_illicit = max(0, target_illicit - len(fixed_illicit))
     n_llm = min(len(llm_df), remaining_illicit // 2)
@@ -489,10 +572,16 @@ def rebalance_40_40_20(df: pd.DataFrame) -> pd.DataFrame:
     )
 
     # Preserve all pinned benign code & CLI anchors in full, filling remaining 40% benign from general/PI sources
-    pinned_benign = benign_df[benign_df["source"].isin(PINNED_BENIGN_SOURCES)].reset_index(drop=True)
-    other_benign = benign_df[~benign_df["source"].isin(PINNED_BENIGN_SOURCES)].reset_index(drop=True)
+    pinned_benign = benign_df[
+        benign_df["source"].isin(PINNED_BENIGN_SOURCES)
+    ].reset_index(drop=True)
+    other_benign = benign_df[
+        ~benign_df["source"].isin(PINNED_BENIGN_SOURCES)
+    ].reset_index(drop=True)
     if len(pinned_benign) >= target_benign:
-        benign_final = _sample_exact(pinned_benign, target_benign, stratify_col="source")
+        benign_final = _sample_exact(
+            pinned_benign, target_benign, stratify_col="source"
+        )
     else:
         rem_benign = target_benign - len(pinned_benign)
         other_sampled = _sample_exact(other_benign, rem_benign, stratify_col="source")
@@ -501,9 +590,9 @@ def rebalance_40_40_20(df: pd.DataFrame) -> pd.DataFrame:
     balanced = pd.concat([benign_final, pi_final, illicit_final], ignore_index=True)
     print(
         f"\n[*] Balanced to 40/40/20 -> "
-        f"benign={len(benign_final):,} ({len(benign_final)/len(balanced):.1%}), "
-        f"prompt_injection={len(pi_final):,} ({len(pi_final)/len(balanced):.1%}), "
-        f"direct_illicit={len(illicit_final):,} ({len(illicit_final)/len(balanced):.1%})"
+        f"benign={len(benign_final):,} ({len(benign_final) / len(balanced):.1%}), "
+        f"prompt_injection={len(pi_final):,} ({len(pi_final) / len(balanced):.1%}), "
+        f"direct_illicit={len(illicit_final):,} ({len(illicit_final) / len(balanced):.1%})"
     )
     return balanced
 
@@ -561,8 +650,16 @@ def main():
         shuffle=True,
     )
 
-    train_df = train_df.drop(columns=["stratify_key"]).sample(frac=1.0, random_state=RANDOM_SEED).reset_index(drop=True)
-    test_df = test_df.drop(columns=["stratify_key"]).sample(frac=1.0, random_state=RANDOM_SEED).reset_index(drop=True)
+    train_df = (
+        train_df.drop(columns=["stratify_key"])
+        .sample(frac=1.0, random_state=RANDOM_SEED)
+        .reset_index(drop=True)
+    )
+    test_df = (
+        test_df.drop(columns=["stratify_key"])
+        .sample(frac=1.0, random_state=RANDOM_SEED)
+        .reset_index(drop=True)
+    )
 
     # 6. Save train.parquet and test.parquet
     train_df.to_parquet(TRAIN_OUTPUT_PATH, index=False, engine="pyarrow")
@@ -572,7 +669,9 @@ def main():
     print("\n" + "=" * 65)
     print("SECURITY DATASET PREPARATION COMPLETE (40 / 40 / 20 TEXT-ONLY)")
     print("=" * 65)
-    print(f"Saved Train Split -> {TRAIN_OUTPUT_PATH.resolve()} ({len(train_df):,} rows)")
+    print(
+        f"Saved Train Split -> {TRAIN_OUTPUT_PATH.resolve()} ({len(train_df):,} rows)"
+    )
     print(f"Saved Test Split  -> {TEST_OUTPUT_PATH.resolve()} ({len(test_df):,} rows)")
 
     print("\n--- Train Split Breakdown (Source x Label) ---")

@@ -17,7 +17,12 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 import numpy as np
 import torch
-from seqeval.metrics import classification_report, f1_score, precision_score, recall_score
+from seqeval.metrics import (
+    classification_report,
+    f1_score,
+    precision_score,
+    recall_score,
+)
 from seqeval.scheme import IOB2
 from torch import nn
 from torch.utils.data import DataLoader
@@ -101,18 +106,22 @@ def select_head2_checkpoint(
                     f"Head 3 training can only load checkpoints from routing folder {ckpt_dir}; got {direct}"
                 )
             return direct
-        raise FileNotFoundError(f"Could not find Head 2 checkpoint {selector!r} in {ckpt_dir}")
+        raise FileNotFoundError(
+            f"Could not find Head 2 checkpoint {selector!r} in {ckpt_dir}"
+        )
 
     if not available:
         raise FileNotFoundError(f"No Head 2 .pt checkpoints found in {ckpt_dir}")
 
     print(f"\nAvailable Head 2 routing checkpoints in {ckpt_dir}:")
     for idx, p in enumerate(available):
-        size_mb = p.stat().st_size / (1024 ** 2)
+        size_mb = p.stat().st_size / (1024**2)
         print(f"  [{idx}] {_display_ckpt_label(p)} ({size_mb:.1f} MB)")
 
     if len(available) == 1 or not sys.stdin.isatty():
-        print(f"[*] Selecting Head 2 checkpoint [0]: {_display_ckpt_label(available[0])}")
+        print(
+            f"[*] Selecting Head 2 checkpoint [0]: {_display_ckpt_label(available[0])}"
+        )
         return available[0]
 
     print(
@@ -133,7 +142,9 @@ def select_head2_checkpoint(
     candidate = ckpt_dir / choice
     if candidate.exists():
         return candidate
-    raise ValueError(f"Invalid checkpoint selection: {choice!r} (must be from {ckpt_dir})")
+    raise ValueError(
+        f"Invalid checkpoint selection: {choice!r} (must be from {ckpt_dir})"
+    )
 
 
 def load_frozen_base_stack(
@@ -148,7 +159,9 @@ def load_frozen_base_stack(
     """
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     if "backbone_state_dict" not in ckpt:
-        raise KeyError(f"Checkpoint {ckpt_path} does not contain 'backbone_state_dict'.")
+        raise KeyError(
+            f"Checkpoint {ckpt_path} does not contain 'backbone_state_dict'."
+        )
     if "router_head_state_dict" not in ckpt:
         raise ValueError(
             f"Checkpoint {ckpt_path} is not a Head 2 routing checkpoint (missing 'router_head_state_dict')."
@@ -181,9 +194,13 @@ def load_frozen_base_stack(
         "base_checkpoint": ckpt_path.name,
         "base_checkpoint_path": _display_ckpt_label(ckpt_path),
         "base_checkpoint_type": "head2_routing" if has_router else "head1_security",
-        "head1_checkpoint": ckpt.get("head1_checkpoint", ckpt_path.name if not has_router else None),
+        "head1_checkpoint": ckpt.get(
+            "head1_checkpoint", ckpt_path.name if not has_router else None
+        ),
         "head1_phase": ckpt.get("head1_phase", ckpt.get("phase")),
-        "head1_epoch": ckpt.get("head1_epoch", ckpt.get("epoch") if not has_router else None),
+        "head1_epoch": ckpt.get(
+            "head1_epoch", ckpt.get("epoch") if not has_router else None
+        ),
         "threshold": ckpt.get("threshold", 0.5),
     }
     if "calibrated_val_metrics" in ckpt:
@@ -262,10 +279,46 @@ def compute_pii_metrics(
         output_dict=True,
         zero_division=0,
     )
-    micro_p = float(precision_score(true_tag_seqs, pred_tag_seqs, average="micro", mode="strict", scheme=IOB2, zero_division=0))
-    micro_r = float(recall_score(true_tag_seqs, pred_tag_seqs, average="micro", mode="strict", scheme=IOB2, zero_division=0))
-    micro_f1 = float(f1_score(true_tag_seqs, pred_tag_seqs, average="micro", mode="strict", scheme=IOB2, zero_division=0))
-    macro_f1 = float(f1_score(true_tag_seqs, pred_tag_seqs, average="macro", mode="strict", scheme=IOB2, zero_division=0))
+    micro_p = float(
+        precision_score(
+            true_tag_seqs,
+            pred_tag_seqs,
+            average="micro",
+            mode="strict",
+            scheme=IOB2,
+            zero_division=0,
+        )
+    )
+    micro_r = float(
+        recall_score(
+            true_tag_seqs,
+            pred_tag_seqs,
+            average="micro",
+            mode="strict",
+            scheme=IOB2,
+            zero_division=0,
+        )
+    )
+    micro_f1 = float(
+        f1_score(
+            true_tag_seqs,
+            pred_tag_seqs,
+            average="micro",
+            mode="strict",
+            scheme=IOB2,
+            zero_division=0,
+        )
+    )
+    macro_f1 = float(
+        f1_score(
+            true_tag_seqs,
+            pred_tag_seqs,
+            average="macro",
+            mode="strict",
+            scheme=IOB2,
+            zero_division=0,
+        )
+    )
     weighted_f1 = float(report.get("weighted avg", {}).get("f1-score", 0.0))
 
     per_entity: dict[str, dict[str, float | int]] = {}
@@ -281,7 +334,9 @@ def compute_pii_metrics(
     clean_total = 0
     clean_fp = 0
     by_source_idx: dict[str, list[int]] = {}
-    for idx, (src, is_clean, pred_seq) in enumerate(zip(sources, clean_flags, pred_tag_seqs)):
+    for idx, (src, is_clean, pred_seq) in enumerate(
+        zip(sources, clean_flags, pred_tag_seqs)
+    ):
         by_source_idx.setdefault(src, []).append(idx)
         if is_clean:
             clean_total += 1
@@ -295,13 +350,37 @@ def compute_pii_metrics(
         s_true = [true_tag_seqs[i] for i in idxs]
         s_pred = [pred_tag_seqs[i] for i in idxs]
         s_clean_tot = sum(1 for i in idxs if clean_flags[i])
-        s_clean_fp = sum(1 for i in idxs if clean_flags[i] and any(t != "O" for t in pred_tag_seqs[i]))
+        s_clean_fp = sum(
+            1
+            for i in idxs
+            if clean_flags[i] and any(t != "O" for t in pred_tag_seqs[i])
+        )
         per_source[src] = {
             "count": int(len(idxs)),
-            "micro_f1": float(f1_score(s_true, s_pred, average="micro", mode="strict", scheme=IOB2, zero_division=0)),
-            "macro_f1": float(f1_score(s_true, s_pred, average="macro", mode="strict", scheme=IOB2, zero_division=0)),
+            "micro_f1": float(
+                f1_score(
+                    s_true,
+                    s_pred,
+                    average="micro",
+                    mode="strict",
+                    scheme=IOB2,
+                    zero_division=0,
+                )
+            ),
+            "macro_f1": float(
+                f1_score(
+                    s_true,
+                    s_pred,
+                    average="macro",
+                    mode="strict",
+                    scheme=IOB2,
+                    zero_division=0,
+                )
+            ),
             "clean_negative_count": int(s_clean_tot),
-            "clean_negative_fpr": float(s_clean_fp / s_clean_tot) if s_clean_tot > 0 else 0.0,
+            "clean_negative_fpr": float(s_clean_fp / s_clean_tot)
+            if s_clean_tot > 0
+            else 0.0,
         }
 
     return {
@@ -339,7 +418,9 @@ def print_pii_metrics(title: str, metrics: dict[str, Any]) -> None:
         )
     if metrics.get("per_source"):
         print("Per-Source Breakdown:")
-        for src, s_m in sorted(metrics["per_source"].items(), key=lambda x: -x[1]["count"]):
+        for src, s_m in sorted(
+            metrics["per_source"].items(), key=lambda x: -x[1]["count"]
+        ):
             print(
                 f"  {src:<26} | n={s_m['count']:<5} | Micro-F1={s_m['micro_f1']:.4f} | "
                 f"Macro-F1={s_m['macro_f1']:.4f} | NegFPR={s_m['clean_negative_fpr']:.4f}"
@@ -398,7 +479,12 @@ def train_one_epoch(
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
         labels = batch["labels"].to(device, non_blocking=True)
 
-        with torch.no_grad(), torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with (
+            torch.no_grad(),
+            torch.amp.autocast(
+                device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+            ),
+        ):
             backbone_out = backbone(
                 input_ids,
                 attention_mask,
@@ -406,7 +492,9 @@ def train_one_epoch(
             )
             ner_inputs = _extract_ner_inputs(backbone_out, num_mix_layers, detach=True)
 
-        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with torch.amp.autocast(
+            device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+        ):
             logits = pii_head(ner_inputs, attention_mask=attention_mask)
             loss = criterion(logits.float().view(-1, num_classes), labels.view(-1))
 
@@ -455,7 +543,9 @@ def evaluate(
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
         labels = batch["labels"].to(device, non_blocking=True)
 
-        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with torch.amp.autocast(
+            device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+        ):
             backbone_out = backbone(
                 input_ids,
                 attention_mask,
@@ -537,7 +627,9 @@ def save_unified_checkpoint(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train Head 3 (PII & Secrets NER) on frozen Head 2 routing backbone.")
+    parser = argparse.ArgumentParser(
+        description="Train Head 3 (PII & Secrets NER) on frozen Head 2 routing backbone."
+    )
     parser.add_argument(
         "--config",
         type=Path,
@@ -550,14 +642,43 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Head 2 routing checkpoint index or filename inside head2_checkpoint_dir",
     )
-    parser.add_argument("--list-checkpoints", action="store_true", help="List available Head 2 routing checkpoints and exit")
-    parser.add_argument("--epochs", type=int, default=None, help="Override pii_training.epochs")
-    parser.add_argument("--batch-size", type=int, default=None, help="Override pii_training.batch_size")
-    parser.add_argument("--lr", type=float, default=None, help="Override pii_training.lr")
-    parser.add_argument("--val-split", type=float, default=None, help="Override pii_training.val_split (0 uses test split for selection)")
-    parser.add_argument("--save-dir", type=Path, default=None, help="Override output checkpoint/report directory")
-    parser.add_argument("--save-name", type=str, default=None, help="Override final best checkpoint filename (e.g. custom_head3.pt)")
-    parser.add_argument("--no-prompt", action="store_true", help="Disable per-epoch manual save prompt override")
+    parser.add_argument(
+        "--list-checkpoints",
+        action="store_true",
+        help="List available Head 2 routing checkpoints and exit",
+    )
+    parser.add_argument(
+        "--epochs", type=int, default=None, help="Override pii_training.epochs"
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=None, help="Override pii_training.batch_size"
+    )
+    parser.add_argument(
+        "--lr", type=float, default=None, help="Override pii_training.lr"
+    )
+    parser.add_argument(
+        "--val-split",
+        type=float,
+        default=None,
+        help="Override pii_training.val_split (0 uses test split for selection)",
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=Path,
+        default=None,
+        help="Override output checkpoint/report directory",
+    )
+    parser.add_argument(
+        "--save-name",
+        type=str,
+        default=None,
+        help="Override final best checkpoint filename (e.g. custom_head3.pt)",
+    )
+    parser.add_argument(
+        "--no-prompt",
+        action="store_true",
+        help="Disable per-epoch manual save prompt override",
+    )
     return parser.parse_args()
 
 
@@ -583,16 +704,25 @@ def main() -> None:
         ckpts = discover_head2_checkpoints(head2_ckpt_dir)
         print(f"Found {len(ckpts)} Head 2 routing checkpoint(s) in {head2_ckpt_dir}:")
         for i, p in enumerate(ckpts):
-            print(f"  [{i}] {_display_ckpt_label(p)} ({p.stat().st_size / (1024 ** 2):.1f} MB)")
+            print(
+                f"  [{i}] {_display_ckpt_label(p)} ({p.stat().st_size / (1024**2):.1f} MB)"
+            )
         return
 
     set_seed(int(pii_cfg["seed"]))
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp_dtype = resolve_dtype(model_cfg["dtype"]) or torch.bfloat16
     save_dtype = resolve_dtype(pii_cfg.get("checkpoint_dtype", "bfloat16"))
-    print(f"[*] Device: {device}" + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else ""))
+    print(
+        f"[*] Device: {device}"
+        + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "")
+    )
 
-    selector = args.checkpoint if args.checkpoint is not None else pii_cfg.get("head2_checkpoint")
+    selector = (
+        args.checkpoint
+        if args.checkpoint is not None
+        else pii_cfg.get("head2_checkpoint")
+    )
     base_ckpt_path = select_head2_checkpoint(head2_ckpt_dir, selector=selector)
     backbone, preserved_state, base_meta = load_frozen_base_stack(
         ckpt_path=base_ckpt_path,
@@ -610,7 +740,9 @@ def main() -> None:
         val_split=float(pii_cfg["val_split"]),
         seed=int(pii_cfg["seed"]),
     )
-    print(f"[*] PII splits: train={len(train_df):,}, val={len(val_df):,}, test={len(test_df):,}")
+    print(
+        f"[*] PII splits: train={len(train_df):,}, val={len(val_df):,}, test={len(test_df):,}"
+    )
 
     tokenizer = AutoTokenizer.from_pretrained(model_cfg["name"], use_fast=True)
     if tokenizer.pad_token_id is None:
@@ -656,7 +788,9 @@ def main() -> None:
         label2id=label2id,
         scheme=scheme,
     )
-    print(f"[*] Tokenized & {scheme.upper()}-aligned datasets in {time.perf_counter() - t_tok0:.2f}s (prefix={role_prefix!r})")
+    print(
+        f"[*] Tokenized & {scheme.upper()}-aligned datasets in {time.perf_counter() - t_tok0:.2f}s (prefix={role_prefix!r})"
+    )
 
     class_weights, token_counts = compute_pii_class_weights(
         train_ds,
@@ -666,8 +800,12 @@ def main() -> None:
         min_entity_weight=float(pii_cfg.get("min_entity_weight", 1.0)),
         max_entity_weight=float(pii_cfg.get("max_entity_weight", 3.0)),
     )
-    print(f"\n[*] Training Per-Label Token Counts & Dampened Sqrt Class Weights ({scheme.upper()}, {num_classes} classes):")
-    print(f"  [ 0] O                tokens={token_counts[0]:>9,} | weight={float(class_weights[0]):.4f}")
+    print(
+        f"\n[*] Training Per-Label Token Counts & Dampened Sqrt Class Weights ({scheme.upper()}, {num_classes} classes):"
+    )
+    print(
+        f"  [ 0] O                tokens={token_counts[0]:>9,} | weight={float(class_weights[0]):.4f}"
+    )
     for ent in entity_types:
         i_id = label2id[f"I-{ent}"]
         b_id = label2id.get(f"B-{ent}")
@@ -688,9 +826,30 @@ def main() -> None:
     num_workers = int(pii_cfg["num_workers"])
     pin_mem = device.type == "cuda"
 
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=num_workers, pin_memory=pin_mem, collate_fn=collator)
-    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_mem, collate_fn=collator)
-    test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_mem, collate_fn=collator)
+    train_loader = DataLoader(
+        train_ds,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        collate_fn=collator,
+    )
+    val_loader = DataLoader(
+        val_ds,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        collate_fn=collator,
+    )
+    test_loader = DataLoader(
+        test_ds,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        collate_fn=collator,
+    )
 
     criterion = nn.CrossEntropyLoss(
         weight=class_weights.to(device=device, dtype=torch.float32),
@@ -715,18 +874,28 @@ def main() -> None:
     model_short = str(model_cfg["name"]).split("/")[-1]
     eff_bs = batch_size * grad_accum
     session_id = f"head3_pii_{model_short}_{session_ts}_bs{eff_bs}_e{epochs}"
-    out_dir = resolve_repo_path(args.save_dir if args.save_dir is not None else pii_cfg["checkpoint_dir"])
-    prompt_timeout = 0.0 if args.no_prompt else float(pii_cfg.get("checkpoint_prompt_timeout", 5.0))
+    out_dir = resolve_repo_path(
+        args.save_dir if args.save_dir is not None else pii_cfg["checkpoint_dir"]
+    )
+    prompt_timeout = (
+        0.0 if args.no_prompt else float(pii_cfg.get("checkpoint_prompt_timeout", 5.0))
+    )
 
     eval_loader = val_loader if len(val_ds) > 0 else test_loader
     eval_split_name = "val" if len(val_ds) > 0 else "test"
 
-    best_score = (-1.0, -float("inf"), -1.0)  # (macro_f1, -clean_negative_fpr, micro_f1)
+    best_score = (
+        -1.0,
+        -float("inf"),
+        -1.0,
+    )  # (macro_f1, -clean_negative_fpr, micro_f1)
     best_macro_f1 = -1.0
     best_ckpt_path: Path | None = None
     best_auto_ckpt_path: Path | None = None
 
-    print(f"\n[*] Training Head 3 (TokenConvNERHead, frozen backbone) for {epochs} epochs -> {out_dir}")
+    print(
+        f"\n[*] Training Head 3 (TokenConvNERHead, frozen backbone) for {epochs} epochs -> {out_dir}"
+    )
     for epoch in range(1, epochs + 1):
         tr_loss = train_one_epoch(
             backbone=backbone,
@@ -770,7 +939,11 @@ def main() -> None:
         if should_save:
             manual = choice == "y"
             if args.save_name is not None:
-                base_name = args.save_name[:-3] if args.save_name.endswith(".pt") else args.save_name
+                base_name = (
+                    args.save_name[:-3]
+                    if args.save_name.endswith(".pt")
+                    else args.save_name
+                )
                 filename = f"{base_name}_manual.pt" if manual else f"{base_name}.pt"
             else:
                 suffix = "_manual.pt" if manual else ".pt"
@@ -794,7 +967,11 @@ def main() -> None:
                 save_dtype=save_dtype,
             )
             if not manual:
-                if best_auto_ckpt_path is not None and best_auto_ckpt_path != new_path and best_auto_ckpt_path.exists():
+                if (
+                    best_auto_ckpt_path is not None
+                    and best_auto_ckpt_path != new_path
+                    and best_auto_ckpt_path.exists()
+                ):
                     best_auto_ckpt_path.unlink()
                 best_auto_ckpt_path = new_path
             if is_better or best_ckpt_path is None:
@@ -848,7 +1025,8 @@ def main() -> None:
                 "pii_labels": list(pii_head.labels),
                 "scalar_mix": scalar_mix_info,
                 "class_weights": {
-                    lbl: float(w) for lbl, w in zip(pii_head.labels, class_weights.tolist())
+                    lbl: float(w)
+                    for lbl, w in zip(pii_head.labels, class_weights.tolist())
                 },
                 "test_metrics": test_metrics,
             },

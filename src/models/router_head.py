@@ -31,16 +31,16 @@ class RouterHead(nn.Module):
         model_cfg = load_model_config(config_path)
         heads_cfg = model_cfg["heads"]
 
-        resolved_hidden = model_cfg["hidden_size"] if hidden_size is None else hidden_size
+        resolved_hidden = (
+            model_cfg["hidden_size"] if hidden_size is None else hidden_size
+        )
         resolved_bottleneck = (
             heads_cfg["routing_bottleneck_size"]
             if bottleneck_size is None
             else bottleneck_size
         )
         resolved_outputs = (
-            heads_cfg["num_routing_outputs"]
-            if num_outputs is None
-            else num_outputs
+            heads_cfg["num_routing_outputs"] if num_outputs is None else num_outputs
         )
         resolved_dropout = model_cfg["dropout"] if dropout is None else dropout
         resolved_dtype = resolve_dtype(dtype)

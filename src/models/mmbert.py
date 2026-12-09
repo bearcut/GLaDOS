@@ -24,7 +24,9 @@ class MMBertBackbone(nn.Module):
         model_cfg = load_model_config(config_path)
 
         resolved_name = model_cfg["name"] if model_name is None else model_name
-        resolved_attn = model_cfg["attn_implementation"] if attn_impl is None else attn_impl
+        resolved_attn = (
+            model_cfg["attn_implementation"] if attn_impl is None else attn_impl
+        )
         resolved_dtype = resolve_dtype(model_cfg["dtype"] if dtype is None else dtype)
         resolved_top_k = (
             model_cfg["unfreeze_top_k_layers"]
@@ -90,7 +92,7 @@ class MMBertBackbone(nn.Module):
             output_hidden_states=output_hidden_states,
         )
         last_hidden_state = outputs.last_hidden_state  # [Batch, Seq_Len, hidden_size]
-        cls_embedding = last_hidden_state[:, 0, :]     # [Batch, hidden_size]
+        cls_embedding = last_hidden_state[:, 0, :]  # [Batch, hidden_size]
 
         out: dict[str, torch.Tensor | tuple[torch.Tensor, ...]] = {
             "last_hidden_state": last_hidden_state,

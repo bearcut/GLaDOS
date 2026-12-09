@@ -77,21 +77,27 @@ def select_head1_checkpoint(
         direct = resolve_repo_path(sel)
         if direct.exists():
             return direct
-        raise FileNotFoundError(f"Could not find Head 1 checkpoint {selector!r} in {ckpt_dir}")
+        raise FileNotFoundError(
+            f"Could not find Head 1 checkpoint {selector!r} in {ckpt_dir}"
+        )
 
     if not available:
         raise FileNotFoundError(f"No Head 1 .pt checkpoints found in {ckpt_dir}")
 
     print(f"\nAvailable Head 1 checkpoints in {ckpt_dir}:")
     for idx, p in enumerate(available):
-        size_mb = p.stat().st_size / (1024 ** 2)
+        size_mb = p.stat().st_size / (1024**2)
         print(f"  [{idx}] {p.name} ({size_mb:.1f} MB)")
 
     if len(available) == 1 or not sys.stdin.isatty():
         print(f"[*] Selecting Head 1 checkpoint [0]: {available[0].name}")
         return available[0]
 
-    print(f"Select Head 1 checkpoint index [0-{len(available) - 1}] (Enter/timeout -> 0): ", end="", flush=True)
+    print(
+        f"Select Head 1 checkpoint index [0-{len(available) - 1}] (Enter/timeout -> 0): ",
+        end="",
+        flush=True,
+    )
     ready, _, _ = select.select([sys.stdin], [], [], timeout)
     if not ready:
         print(f" [timeout -> 0: {available[0].name}]")
@@ -129,7 +135,11 @@ def load_frozen_head1_stack(
         param.requires_grad = False
 
     security_head = SecurityHead(dtype=target_dtype, config_path=config_path)
-    head_key = "security_head_state_dict" if "security_head_state_dict" in ckpt else "injection_head_state_dict"
+    head_key = (
+        "security_head_state_dict"
+        if "security_head_state_dict" in ckpt
+        else "injection_head_state_dict"
+    )
     sec_state = {
         k: v.to(dtype=target_dtype) if v.is_floating_point() else v
         for k, v in ckpt[head_key].items()
@@ -147,7 +157,9 @@ def load_frozen_head1_stack(
         "threshold": ckpt.get("threshold", 0.5),
         "calibrated_val_metrics": ckpt.get("calibrated_val_metrics"),
     }
-    print(f"[*] Loaded frozen Head 1 stack from {ckpt_path.name} (threshold={head1_meta['threshold']})")
+    print(
+        f"[*] Loaded frozen Head 1 stack from {ckpt_path.name} (threshold={head1_meta['threshold']})"
+    )
     return backbone, security_head, head1_meta
 
 
@@ -167,7 +179,9 @@ def prompt_save_decision(prompt: str, timeout: float = 5.0) -> str:
     return "auto"
 
 
-def _cast_state_dict(state_dict: dict[str, torch.Tensor], save_dtype: torch.dtype | None) -> dict[str, torch.Tensor]:
+def _cast_state_dict(
+    state_dict: dict[str, torch.Tensor], save_dtype: torch.dtype | None
+) -> dict[str, torch.Tensor]:
     out: dict[str, torch.Tensor] = {}
     for k, v in state_dict.items():
         t = v.detach().cpu()
@@ -192,7 +206,7 @@ def compute_routing_metrics(
 ) -> dict[str, Any]:
     diff = preds - targets
     overall_mae = float(np.mean(np.abs(diff)))
-    overall_rmse = float(np.sqrt(np.mean(diff ** 2)))
+    overall_rmse = float(np.sqrt(np.mean(diff**2)))
 
     per_dim: dict[str, dict[str, float]] = {}
     pearsons: list[float] = []
@@ -247,7 +261,9 @@ def print_routing_metrics(title: str, metrics: dict[str, Any]) -> None:
         )
     if metrics.get("per_source"):
         print("Top Sources by Count (MAE):")
-        sorted_srcs = sorted(metrics["per_source"].items(), key=lambda x: -x[1]["count"])[:12]
+        sorted_srcs = sorted(
+            metrics["per_source"].items(), key=lambda x: -x[1]["count"]
+        )[:12]
         for src, s_m in sorted_srcs:
             print(f"  {src:<28} | n={s_m['count']:<5} | MAE={s_m['mae']:.4f}")
 
@@ -279,10 +295,17 @@ def train_one_epoch(
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
         targets = batch["target_route"].to(device, non_blocking=True)
 
-        with torch.no_grad(), torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with (
+            torch.no_grad(),
+            torch.amp.autocast(
+                device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+            ),
+        ):
             cls_emb = backbone(input_ids, attention_mask)["cls_embedding"]
 
-        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with torch.amp.autocast(
+            device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+        ):
             logits = router_head(cls_emb.detach())
             loss = criterion(logits.float(), targets.float())
 
@@ -326,7 +349,9 @@ def evaluate(
         attention_mask = batch["attention_mask"].to(device, non_blocking=True)
         targets = batch["target_route"].to(device, non_blocking=True)
 
-        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+        with torch.amp.autocast(
+            device_type=device.type, dtype=amp_dtype, enabled=amp_enabled
+        ):
             cls_emb = backbone(input_ids, attention_mask)["cls_embedding"]
             logits = router_head(cls_emb)
             loss = criterion(logits.float(), targets.float())
@@ -362,15 +387,21 @@ def save_unified_checkpoint(
     torch.save(
         {
             "backbone_state_dict": _cast_state_dict(backbone.state_dict(), save_dtype),
-            "security_head_state_dict": _cast_state_dict(security_head.state_dict(), save_dtype),
-            "router_head_state_dict": _cast_state_dict(router_head.state_dict(), save_dtype),
+            "security_head_state_dict": _cast_state_dict(
+                security_head.state_dict(), save_dtype
+            ),
+            "router_head_state_dict": _cast_state_dict(
+                router_head.state_dict(), save_dtype
+            ),
             "routing_dimensions": list(router_head.dimensions),
             "epoch": epoch,
             "val_metrics": val_metrics,
             "config": full_cfg,
             "session_id": session_id,
             "timestamp": timestamp,
-            "checkpoint_dtype": str(save_dtype) if save_dtype is not None else "float32",
+            "checkpoint_dtype": str(save_dtype)
+            if save_dtype is not None
+            else "float32",
             **head1_meta,
         },
         path,
@@ -378,7 +409,9 @@ def save_unified_checkpoint(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train Head 2 (5D Complexity Routing) on frozen Head 1 backbone.")
+    parser = argparse.ArgumentParser(
+        description="Train Head 2 (5D Complexity Routing) on frozen Head 1 backbone."
+    )
     parser.add_argument(
         "--config",
         type=Path,
@@ -391,10 +424,23 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Head 1 checkpoint index, filename inside head1_checkpoint_dir, or file path",
     )
-    parser.add_argument("--list-checkpoints", action="store_true", help="List Head 1 checkpoints and exit")
-    parser.add_argument("--epochs", type=int, default=None, help="Override routing_training.epochs")
-    parser.add_argument("--batch-size", type=int, default=None, help="Override routing_training.batch_size")
-    parser.add_argument("--lr", type=float, default=None, help="Override routing_training.lr")
+    parser.add_argument(
+        "--list-checkpoints",
+        action="store_true",
+        help="List Head 1 checkpoints and exit",
+    )
+    parser.add_argument(
+        "--epochs", type=int, default=None, help="Override routing_training.epochs"
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=None,
+        help="Override routing_training.batch_size",
+    )
+    parser.add_argument(
+        "--lr", type=float, default=None, help="Override routing_training.lr"
+    )
     return parser.parse_args()
 
 
@@ -417,16 +463,23 @@ def main() -> None:
         ckpts = discover_checkpoints(head1_ckpt_dir)
         print(f"Found {len(ckpts)} checkpoint(s) in {head1_ckpt_dir}:")
         for i, p in enumerate(ckpts):
-            print(f"  [{i}] {p.name} ({p.stat().st_size / (1024 ** 2):.1f} MB)")
+            print(f"  [{i}] {p.name} ({p.stat().st_size / (1024**2):.1f} MB)")
         return
 
     set_seed(int(rt_cfg["seed"]))
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp_dtype = resolve_dtype(model_cfg["dtype"]) or torch.bfloat16
     save_dtype = resolve_dtype(rt_cfg.get("checkpoint_dtype", "bfloat16"))
-    print(f"[*] Device: {device}" + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else ""))
+    print(
+        f"[*] Device: {device}"
+        + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "")
+    )
 
-    selector = args.checkpoint if args.checkpoint is not None else rt_cfg.get("head1_checkpoint")
+    selector = (
+        args.checkpoint
+        if args.checkpoint is not None
+        else rt_cfg.get("head1_checkpoint")
+    )
     head1_ckpt_path = select_head1_checkpoint(head1_ckpt_dir, selector=selector)
     backbone, security_head, head1_meta = load_frozen_head1_stack(
         ckpt_path=head1_ckpt_path,
@@ -445,23 +498,63 @@ def main() -> None:
         seed=int(rt_cfg["seed"]),
         dimensions=dimensions,
     )
-    print(f"[*] Routing splits: train={len(train_df):,}, val={len(val_df):,}, test={len(test_df):,}")
+    print(
+        f"[*] Routing splits: train={len(train_df):,}, val={len(val_df):,}, test={len(test_df):,}"
+    )
 
     normalizer = PreTokenizerNormalizer() if rt_cfg["normalize_prompts"] else None
     wrap_user_role = bool(rt_cfg["wrap_user_role"])
     tokenizer = AutoTokenizer.from_pretrained(model_cfg["name"])
-    collator = RoutingCollator(tokenizer=tokenizer, max_length=int(rt_cfg["max_length"]))
+    collator = RoutingCollator(
+        tokenizer=tokenizer, max_length=int(rt_cfg["max_length"])
+    )
 
-    train_ds = RoutingDataset(train_df, dimensions=dimensions, normalizer=normalizer, wrap_user_role=wrap_user_role)
-    val_ds = RoutingDataset(val_df, dimensions=dimensions, normalizer=normalizer, wrap_user_role=wrap_user_role)
-    test_ds = RoutingDataset(test_df, dimensions=dimensions, normalizer=normalizer, wrap_user_role=wrap_user_role)
+    train_ds = RoutingDataset(
+        train_df,
+        dimensions=dimensions,
+        normalizer=normalizer,
+        wrap_user_role=wrap_user_role,
+    )
+    val_ds = RoutingDataset(
+        val_df,
+        dimensions=dimensions,
+        normalizer=normalizer,
+        wrap_user_role=wrap_user_role,
+    )
+    test_ds = RoutingDataset(
+        test_df,
+        dimensions=dimensions,
+        normalizer=normalizer,
+        wrap_user_role=wrap_user_role,
+    )
 
     batch_size = int(rt_cfg["batch_size"])
     num_workers = int(rt_cfg["num_workers"])
     pin_mem = device.type == "cuda"
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=num_workers, pin_memory=pin_mem, collate_fn=collator)
-    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_mem, collate_fn=collator)
-    test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_mem, collate_fn=collator)
+    train_loader = DataLoader(
+        train_ds,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        collate_fn=collator,
+    )
+    val_loader = DataLoader(
+        val_ds,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        collate_fn=collator,
+    )
+    test_loader = DataLoader(
+        test_ds,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_mem,
+        collate_fn=collator,
+    )
 
     # Train RouterHead with float32 master weights on frozen backbone features
     router_head = RouterHead(dtype=torch.float32, config_path=args.config).to(device)
@@ -488,12 +581,17 @@ def main() -> None:
     out_dir = resolve_repo_path(rt_cfg["checkpoint_dir"])
     prompt_timeout = float(rt_cfg.get("checkpoint_prompt_timeout", 5.0))
 
-    best_score = (-1.0, float("inf"))  # (mean_pearson, -val_mae) -> prefer lowest val_mae
+    best_score = (
+        -1.0,
+        float("inf"),
+    )  # (mean_pearson, -val_mae) -> prefer lowest val_mae
     best_val_mae = float("inf")
     best_ckpt_path: Path | None = None
     best_auto_ckpt_path: Path | None = None
 
-    print(f"\n[*] Training Head 2 (RouterHead, frozen backbone) for {epochs} epochs -> {out_dir}")
+    print(
+        f"\n[*] Training Head 2 (RouterHead, frozen backbone) for {epochs} epochs -> {out_dir}"
+    )
     for epoch in range(1, epochs + 1):
         tr_loss = train_one_epoch(
             backbone=backbone,
@@ -510,7 +608,15 @@ def main() -> None:
         )
 
         if len(val_ds) > 0:
-            val_m = evaluate(backbone, router_head, val_loader, criterion, device, amp_dtype, dimensions)
+            val_m = evaluate(
+                backbone,
+                router_head,
+                val_loader,
+                criterion,
+                device,
+                amp_dtype,
+                dimensions,
+            )
             print(
                 f"Epoch {epoch}/{epochs} | train_loss={tr_loss:.4f} | val_loss={val_m['loss']:.4f} | "
                 f"val_MAE={val_m['mae']:.4f} | val_Pearson={val_m['mean_pearson']:.4f} | "
@@ -542,7 +648,11 @@ def main() -> None:
                     save_dtype=save_dtype,
                 )
                 if not manual:
-                    if best_auto_ckpt_path is not None and best_auto_ckpt_path != new_path and best_auto_ckpt_path.exists():
+                    if (
+                        best_auto_ckpt_path is not None
+                        and best_auto_ckpt_path != new_path
+                        and best_auto_ckpt_path.exists()
+                    ):
                         best_auto_ckpt_path.unlink()
                     best_auto_ckpt_path = new_path
                 if is_better or best_ckpt_path is None:
@@ -558,10 +668,16 @@ def main() -> None:
         router_head.load_state_dict(ckpt["router_head_state_dict"])
         if save_dtype is not None:
             router_head.to(dtype=save_dtype)
-        print(f"\n[*] Loaded best Head 2 checkpoint: {best_ckpt_path.name} (best val_MAE={best_val_mae:.4f}, r={best_score[0]:.4f})")
+        print(
+            f"\n[*] Loaded best Head 2 checkpoint: {best_ckpt_path.name} (best val_MAE={best_val_mae:.4f}, r={best_score[0]:.4f})"
+        )
 
-    test_metrics = evaluate(backbone, router_head, test_loader, criterion, device, amp_dtype, dimensions)
-    print_routing_metrics("HELD-OUT ROUTING TEST EVALUATION (test.parquet)", test_metrics)
+    test_metrics = evaluate(
+        backbone, router_head, test_loader, criterion, device, amp_dtype, dimensions
+    )
+    print_routing_metrics(
+        "HELD-OUT ROUTING TEST EVALUATION (test.parquet)", test_metrics
+    )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     report_path = out_dir / f"{session_id}_test_report.json"

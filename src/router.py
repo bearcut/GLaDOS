@@ -70,9 +70,13 @@ def _resolve_config_path(config_path: str | Path | None) -> Path:
     return FALLBACK_MODELS_CONFIG
 
 
-def _coerce_prompt_vector(prompt_vec: Mapping[str, float] | Sequence[float] | np.ndarray) -> np.ndarray:
+def _coerce_prompt_vector(
+    prompt_vec: Mapping[str, float] | Sequence[float] | np.ndarray,
+) -> np.ndarray:
     if isinstance(prompt_vec, Mapping):
-        arr = np.array([float(prompt_vec[axis]) for axis in AXIS_ORDER], dtype=np.float64)
+        arr = np.array(
+            [float(prompt_vec[axis]) for axis in AXIS_ORDER], dtype=np.float64
+        )
     else:
         arr = np.asarray(prompt_vec, dtype=np.float64).reshape(-1)
         if arr.shape != (5,):
@@ -104,7 +108,9 @@ class ModelRouter:
         output_w = float(cost_blend["output_weight"])
 
         axis_w_cfg = routing_cfg["axis_weights"]
-        self.axis_weights = np.array([float(axis_w_cfg[axis]) for axis in AXIS_ORDER], dtype=np.float64)
+        self.axis_weights = np.array(
+            [float(axis_w_cfg[axis]) for axis in AXIS_ORDER], dtype=np.float64
+        )
 
         enabled_models = [m for m in cfg.get("models", []) if m.get("enabled", True)]
         if not enabled_models:
@@ -113,10 +119,15 @@ class ModelRouter:
         self.model_ids: list[str] = [str(m["id"]) for m in enabled_models]
         self.model_names: list[str] = [str(m["name"]) for m in enabled_models]
         self.model_tiers: list[str] = [str(m["tier"]) for m in enabled_models]
-        self.context_lengths: list[int] = [int(m.get("context_length", 0)) for m in enabled_models]
+        self.context_lengths: list[int] = [
+            int(m.get("context_length", 0)) for m in enabled_models
+        ]
 
         self.capabilities = np.array(
-            [[float(m["capabilities"][axis]) for axis in AXIS_ORDER] for m in enabled_models],
+            [
+                [float(m["capabilities"][axis]) for axis in AXIS_ORDER]
+                for m in enabled_models
+            ],
             dtype=np.float64,
         )
 
@@ -149,7 +160,7 @@ class ModelRouter:
 
         # Asymmetric capability deficit: only penalize where prompt exceeds model capability.
         deficit = np.maximum(0.0, p[None, :] - self.capabilities)
-        risks = np.sum(self.axis_weights[None, :] * (deficit ** 2), axis=1)
+        risks = np.sum(self.axis_weights[None, :] * (deficit**2), axis=1)
         losses = risks + (lam * self.norm_costs)
 
         order = np.argsort(losses, kind="mergesort")
@@ -195,7 +206,7 @@ class ModelRouter:
 
         # [Batch, 1, 5] - [1, M, 5] -> [Batch, M, 5]
         deficit = np.maximum(0.0, P[:, None, :] - self.capabilities[None, :, :])
-        risks = np.sum(self.axis_weights[None, None, :] * (deficit ** 2), axis=2)
+        risks = np.sum(self.axis_weights[None, None, :] * (deficit**2), axis=2)
         losses = risks + (lam * self.norm_costs[None, :])
         best_indices = np.argmin(losses, axis=1)
 

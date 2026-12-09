@@ -24,7 +24,9 @@ class SecurityHead(nn.Module):
         model_cfg = load_model_config(config_path)
         heads_cfg = model_cfg["heads"]
 
-        resolved_hidden = model_cfg["hidden_size"] if hidden_size is None else hidden_size
+        resolved_hidden = (
+            model_cfg["hidden_size"] if hidden_size is None else hidden_size
+        )
         resolved_bottleneck = (
             heads_cfg["security_bottleneck_size"]
             if bottleneck_size is None

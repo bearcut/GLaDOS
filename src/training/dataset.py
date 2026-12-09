@@ -60,7 +60,9 @@ class MultiTaskSecurityDataset(Dataset):
         if "bucket" in dataframe.columns:
             self.buckets = dataframe["bucket"].astype(str).tolist()
         else:
-            self.buckets = ["benign" if y == 0 else "prompt_injection" for y in self.labels_sec]
+            self.buckets = [
+                "benign" if y == 0 else "prompt_injection" for y in self.labels_sec
+            ]
 
     def __len__(self) -> int:
         return len(self.texts)
@@ -83,7 +85,9 @@ class MultiTaskCollator:
         self.tokenizer = tokenizer
         self.max_length = max_length
 
-    def __call__(self, batch: list[dict[str, str | int]]) -> dict[str, torch.Tensor | list[str]]:
+    def __call__(
+        self, batch: list[dict[str, str | int]]
+    ) -> dict[str, torch.Tensor | list[str]]:
         texts = [item["text"] for item in batch]
         encoded = self.tokenizer(
             texts,
@@ -95,8 +99,12 @@ class MultiTaskCollator:
         return {
             "input_ids": encoded["input_ids"],
             "attention_mask": encoded["attention_mask"],
-            "label_sec": torch.tensor([item["label_sec"] for item in batch], dtype=torch.long),
-            "label_route": torch.tensor([item["label_route"] for item in batch], dtype=torch.long),
+            "label_sec": torch.tensor(
+                [item["label_sec"] for item in batch], dtype=torch.long
+            ),
+            "label_route": torch.tensor(
+                [item["label_route"] for item in batch], dtype=torch.long
+            ),
             "sources": [str(item["source"]) for item in batch],
             "buckets": [str(item["bucket"]) for item in batch],
         }
@@ -116,10 +124,18 @@ def load_security_splits(
     test_df = pd.read_parquet(test_path)
 
     if val_split <= 0.0:
-        return train_full_df.reset_index(drop=True), test_df.iloc[0:0].copy(), test_df.reset_index(drop=True)
+        return (
+            train_full_df.reset_index(drop=True),
+            test_df.iloc[0:0].copy(),
+            test_df.reset_index(drop=True),
+        )
 
     if "source" in train_full_df.columns:
-        stratify_key = train_full_df["source"].astype(str) + "_" + train_full_df["label"].astype(str)
+        stratify_key = (
+            train_full_df["source"].astype(str)
+            + "_"
+            + train_full_df["label"].astype(str)
+        )
     else:
         stratify_key = train_full_df["label"].astype(str)
 
@@ -153,7 +169,10 @@ def _normalize_texts(
 ) -> list[str]:
     if normalizer is not None:
         if wrap_user_role:
-            return [normalizer.format_conversation([{"role": "user", "content": t}]) for t in raw_texts]
+            return [
+                normalizer.format_conversation([{"role": "user", "content": t}])
+                for t in raw_texts
+            ]
         return [normalizer.normalize_text(t) for t in raw_texts]
     if wrap_user_role:
         return [f"[USER] {t}" for t in raw_texts]
@@ -171,7 +190,9 @@ class RoutingDataset(Dataset):
         wrap_user_role: bool = True,
     ):
         raw_texts = dataframe["text"].astype(str).tolist()
-        self.texts = _normalize_texts(raw_texts, normalizer=normalizer, wrap_user_role=wrap_user_role)
+        self.texts = _normalize_texts(
+            raw_texts, normalizer=normalizer, wrap_user_role=wrap_user_role
+        )
         self.dimensions = tuple(dimensions)
         self.targets = dataframe[list(self.dimensions)].to_numpy(dtype=np.float32)
         self.sources = (
@@ -198,7 +219,9 @@ class RoutingCollator:
         self.tokenizer = tokenizer
         self.max_length = max_length
 
-    def __call__(self, batch: list[dict[str, str | np.ndarray]]) -> dict[str, torch.Tensor | list[str]]:
+    def __call__(
+        self, batch: list[dict[str, str | np.ndarray]]
+    ) -> dict[str, torch.Tensor | list[str]]:
         texts = [str(item["text"]) for item in batch]
         encoded = self.tokenizer(
             texts,
@@ -207,7 +230,9 @@ class RoutingCollator:
             max_length=self.max_length,
             return_tensors="pt",
         )
-        targets = torch.from_numpy(np.stack([item["target_route"] for item in batch]).astype(np.float32))
+        targets = torch.from_numpy(
+            np.stack([item["target_route"] for item in batch]).astype(np.float32)
+        )
         return {
             "input_ids": encoded["input_ids"],
             "attention_mask": encoded["attention_mask"],
@@ -231,7 +256,11 @@ def load_routing_splits(
     test_df = pd.read_parquet(test_path)
 
     if val_split <= 0.0:
-        return train_full_df.reset_index(drop=True), test_df.iloc[0:0].copy(), test_df.reset_index(drop=True)
+        return (
+            train_full_df.reset_index(drop=True),
+            test_df.iloc[0:0].copy(),
+            test_df.reset_index(drop=True),
+        )
 
     mean_score = train_full_df[list(dimensions)].to_numpy(dtype=np.float32).mean(axis=1)
     diff_bins = pd.qcut(mean_score, q=5, labels=False, duplicates="drop").astype(int)
@@ -239,7 +268,9 @@ def load_routing_splits(
     if "group_id" in train_full_df.columns:
         n_splits = max(2, round(1.0 / val_split))
         sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
-        tr_idx, val_idx = next(sgkf.split(train_full_df, diff_bins, train_full_df["group_id"].astype(str)))
+        tr_idx, val_idx = next(
+            sgkf.split(train_full_df, diff_bins, train_full_df["group_id"].astype(str))
+        )
         train_df = train_full_df.iloc[tr_idx]
         val_df = train_full_df.iloc[val_idx]
     else:
@@ -279,7 +310,13 @@ def _parse_pii_spans(raw_spans: Any) -> list[dict[str, Any]]:
         if isinstance(item, dict):
             lbl = item.get("label") or item.get("entity_group") or item.get("type")
             if isinstance(lbl, str) and lbl.strip():
-                out.append({"start": int(item["start"]), "end": int(item["end"]), "label": lbl.strip()})
+                out.append(
+                    {
+                        "start": int(item["start"]),
+                        "end": int(item["end"]),
+                        "label": lbl.strip(),
+                    }
+                )
     return out
 
 
@@ -312,7 +349,10 @@ def resolve_overlapping_spans(
         return []
 
     deduped = {(sp["start"], sp["end"], sp["label"]): sp for sp in cleaned}
-    ordered = sorted(deduped.values(), key=lambda sp: (sp["start"], -(sp["end"] - sp["start"]), sp["label"]))
+    ordered = sorted(
+        deduped.values(),
+        key=lambda sp: (sp["start"], -(sp["end"] - sp["start"]), sp["label"]),
+    )
 
     kept: list[dict[str, Any]] = []
     for sp in ordered:
@@ -415,7 +455,11 @@ class PIIDataset(Dataset):
 
         raw_texts = dataframe["text"].astype(str).tolist()
         texts = [f"{prefix}{t}" for t in raw_texts] if prefix else raw_texts
-        raw_spans_col = dataframe["spans"].tolist() if "spans" in dataframe.columns else [[] for _ in raw_texts]
+        raw_spans_col = (
+            dataframe["spans"].tolist()
+            if "spans" in dataframe.columns
+            else [[] for _ in raw_texts]
+        )
         self.sources = (
             dataframe["source"].astype(str).tolist()
             if "source" in dataframe.columns
@@ -489,14 +533,18 @@ class PIICollator:
         batch_size = len(batch)
         max_len = max(len(item["input_ids"]) for item in batch)
 
-        input_ids = torch.full((batch_size, max_len), self.pad_token_id, dtype=torch.long)
+        input_ids = torch.full(
+            (batch_size, max_len), self.pad_token_id, dtype=torch.long
+        )
         attention_mask = torch.zeros((batch_size, max_len), dtype=torch.long)
         labels = torch.full((batch_size, max_len), -100, dtype=torch.long)
 
         for i, item in enumerate(batch):
             seq_len = len(item["input_ids"])
             input_ids[i, :seq_len] = torch.tensor(item["input_ids"], dtype=torch.long)
-            attention_mask[i, :seq_len] = torch.tensor(item["attention_mask"], dtype=torch.long)
+            attention_mask[i, :seq_len] = torch.tensor(
+                item["attention_mask"], dtype=torch.long
+            )
             labels[i, :seq_len] = torch.tensor(item["labels"], dtype=torch.long)
 
         return {
@@ -536,7 +584,9 @@ def compute_pii_class_weights(
         label_token_counts[ent] = label_token_counts.get(ent, 0) + int(counts[c])
 
     positive_label_counts = [cnt for cnt in label_token_counts.values() if cnt > 0]
-    median_cnt = float(np.median(positive_label_counts)) if positive_label_counts else 1.0
+    median_cnt = (
+        float(np.median(positive_label_counts)) if positive_label_counts else 1.0
+    )
 
     label_weights: dict[str, float] = {}
     for ent, cnt in label_token_counts.items():
@@ -544,7 +594,9 @@ def compute_pii_class_weights(
             raw_w = float(max_entity_weight)
         else:
             raw_w = math.sqrt(median_cnt / float(cnt))
-        label_weights[ent] = float(min(max_entity_weight, max(min_entity_weight, raw_w)))
+        label_weights[ent] = float(
+            min(max_entity_weight, max(min_entity_weight, raw_w))
+        )
 
     weights = np.ones(num_classes, dtype=np.float32)
     weights[0] = float(o_weight)
@@ -570,7 +622,11 @@ def load_pii_splits(
     test_df = pd.read_parquet(test_path)
 
     if val_split <= 0.0:
-        return train_full_df.reset_index(drop=True), test_df.iloc[0:0].copy(), test_df.reset_index(drop=True)
+        return (
+            train_full_df.reset_index(drop=True),
+            test_df.iloc[0:0].copy(),
+            test_df.reset_index(drop=True),
+        )
 
     sources = (
         train_full_df["source"].astype(str).tolist()
@@ -588,13 +644,19 @@ def load_pii_splits(
     strat_keys: list[str] = []
     primaries: list[str] = []
     for src, present in zip(sources, row_labels):
-        primary = "CLEAN_O" if not present else min(present, key=lambda l: (presence_counts[l], l))
+        primary = (
+            "CLEAN_O"
+            if not present
+            else min(present, key=lambda l: (presence_counts[l], l))
+        )
         primaries.append(primary)
         strat_keys.append(f"{src}::{primary}")
 
     # Multi-stage singleton fallback so train_test_split never fails on classes with < 2 rows.
     key_counts = Counter(strat_keys)
-    safe_keys = [k if key_counts[k] >= 2 else pri for k, pri in zip(strat_keys, primaries)]
+    safe_keys = [
+        k if key_counts[k] >= 2 else pri for k, pri in zip(strat_keys, primaries)
+    ]
     safe_counts = Counter(safe_keys)
     safe_keys = [k if safe_counts[k] >= 2 else "__RARE__" for k in safe_keys]
     final_counts = Counter(safe_keys)
