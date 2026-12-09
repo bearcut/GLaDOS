@@ -2,9 +2,9 @@
 
 > **Non-Autoregressive Inspection Proxy & Intelligence-Tier Router for LLM Gateways**
 
-| Target SLA | Backbone Model | Architecture | Unified Head 1 + 2 Footprint & Latency |
+| Target SLA | Backbone Model | Architecture | Unified Head 1 + 2 + 3 Footprint & Latency |
 | :---: | :---: | :---: | :---: |
-| **< 10.0 ms** (compiled / batched) | `jhu-clsp/mmbert-base` (BF16) | Shared Encoder + 3 Modular Heads | `631.1 MB` VRAM · `0.975 ms/prompt` (`bs=32`) |
+| **< 10.0 ms** (compiled / batched) | `jhu-clsp/mmbert-base` (BF16) | Shared Encoder + 3 Modular Heads | `632.6 MB` VRAM · `0.95 ms/prompt` (`bs=32`) |
 
 ---
 
@@ -16,7 +16,7 @@ Autoregressive "LLM-as-a-Judge" guardrails (e.g., Llama-Guard) inspect traffic s
 
 1. **Head 1 — Text Security (`SecurityHead`, Complete):** Detects text-based prompt injections (direct overrides, confidential/system-prompt extraction, Base64/Hex/Rot13/URL-obfuscated attacks) and direct illicit user requests while preserving benign code/CLI and sensitive-topic prompts.
 2. **Head 2 — 5D Complexity Router (`RouterHead` + `ModelRouter`, Complete):** Predicts 5 continuous prompt complexity dimensions (`creativity_scope`, `reasoning`, `constraint_ct`, `domain_knowledge`, `contextual_knowledge`) from `[CLS]` and routes requests across downstream LLMs via asymmetric capability-deficit + log-cost optimization.
-3. **Head 3 — Token-Level PII & Secret Redaction (`PIINERHead`, Planned):** Flags sensitive tokens (API keys, emails, identity numbers) across sequence embeddings (`BIO` tags) and safeguards streaming SSE responses via a dual-tier output ring buffer.
+3. **Head 3 — Token-Level PII & Secret Redaction (`TokenConvNERHead`):** Flags sensitive tokens across 11 PII/secret categories (`12`-class `IO` tagging with a 7-layer `ScalarMix` and 2-layer `Conv1d`), gated by deterministic `PIIValidator` checks (Luhn, regex, IPv4/v6, confidence thresholding).
 
 ---
 
@@ -29,7 +29,7 @@ flowchart LR
 
     C -->|"[CLS] [:, 0, :]"| D1["Head 1: SecurityHead\n(Benign vs. Unsafe @ thresh=0.845)"]
     C -->|"[CLS] [:, 0, :]"| D2["Head 2: RouterHead + ModelRouter\n(5D Complexity -> Tiered LLM)"]
-    C -->|"Tokens [:, :, :]"| D3["Head 3: PIINERHead\n(Planned — BIO Sequence NER)"]
+    C -->|"Hidden States [-7:]"| D3["Head 3: TokenConvNERHead\n(12-Class IO PII NER)"]
 
     D1 & D2 & D3 --> E["FastAPI SSE Proxy\n(Planned — Upstream LLM Gateway)"]
     E --> F["OutputRingBuffer\n(Planned — Aho-Corasick + Async Window)"]
@@ -45,10 +45,10 @@ flowchart LR
 | **Shared Encoder Backbone** | **Implemented** | [src/models/mmbert.py](src/models/mmbert.py) — `MMBertBackbone` loading `jhu-clsp/mmbert-base` via [configs/config.yaml](configs/config.yaml), exposing `set_training_phase(1 \| 2)` and `{"last_hidden_state", "cls_embedding"}`. |
 | **Head 1: Security (`SecurityHead`)** | **Trained & Benchmarked** | [src/models/security_head.py](src/models/security_head.py) — `768 -> 256 -> GELU -> LayerNorm -> Dropout(0.1) -> 2`, trained with [src/training/security/train_head1.py](src/training/security/train_head1.py) on a `40/40/20` corpus including benign code/CLI & hard-benign anchors (`3,209` test).<br>Final checkpoint (`20261205_010657`, `bfloat16`, `586 MB`): **`98.88%` test acc / `0.55%` test FPR** `@ 0.845`; **`148/150 (98.7%)`** on curated suite with **`0.00%` Benign FPR (`0/75`)**. |
 | **Head 2: 5D Complexity Router (`RouterHead`)** | **Trained & Calibrated** | [src/models/router_head.py](src/models/router_head.py) + [src/router.py](src/router.py) — `768 -> 256 -> GELU -> LayerNorm -> Dropout(0.1) -> 5`, trained on frozen Head 1 backbone with [src/training/routing/train_head2.py](src/training/routing/train_head2.py) (`25,200` train / `2,800` test, distilled from NVIDIA's DeBERTa teacher).<br>Unified checkpoint (`20261205_014820`): **`0.0713` test MAE / `0.8698` mean Pearson `r`** (`0.00%` Head 1 drift); `ModelRouter` routes in **`0.0099 ms`** across `11` models in [configs/models.yaml](configs/models.yaml). |
-| **Dry-Run & Curated Suite** | **Implemented** | [benchmarks/dry_run_suite.py](benchmarks/dry_run_suite.py) + [benchmarks/curated_cases.py](benchmarks/curated_cases.py) — supports Head 1 + Head 2 unified checkpoints, `/lambda`, `/models`, `/reload_models`, `/threshold`, buffer/batch benchmarking, and 150 regression cases (`1,025.7 prompts/s` combined). |
-| **Head 3: PII NER** | **Stub** | [src/models/pii_ner_head.py](src/models/pii_ner_head.py) — BIO subword alignment & dataset prep pending. |
-| **Multi-Task / Unified Pipeline** | **Heads 1 & 2 Active** | Head 2 trains cleanly on the frozen Head 1 checkpoint (`0%` security drift); [src/training/dataset.py](src/training/dataset.py) provides `MultiTaskSecurityDataset` and `RoutingDataset`. |
-| **FastAPI Proxy & Output Ring Buffer** | **Stub** | [src/proxy/server.py](src/proxy/server.py) and [src/proxy/ring_buffer.py](src/proxy/ring_buffer.py). |
+| **Dry-Run & Curated Suite** | **Implemented** | [benchmarks/dry_run_suite.py](benchmarks/dry_run_suite.py) + [benchmarks/curated_cases.py](benchmarks/curated_cases.py) — supports interactive `/1`, `/2`, `/3` separated suites (`230` Security, `38` Routing, `36` PII cases), `/lambda`, `/models`, `/reload_models`, `/threshold`, and unified single-pass benchmarking (`1,051.0 prompts/s` at `bs=32` via `GlaDosPipeline`). |
+| **Head 3: PII NER** | **Trained & Validated** | [src/models/pii_ner_head.py](src/models/pii_ner_head.py) + [src/pii_validator.py](src/pii_validator.py) — 12-class `IO` + 7-layer `ScalarMix` + 2-layer `Conv1d` on frozen Head 2 backbone (`22,100` train / `3,900` test across `11` categories). Held-out test **`0.8990` Micro F1 / `0.8676` Macro F1 / `6.35%` Clean-Neg FPR**. |
+| **Unified Inference Pipeline** | **All 3 Heads Active** | [src/inference.py](src/inference.py) (`GlaDosPipeline`) + [src/pii_validator.py](src/pii_validator.py) run single-pass Security, Routing, and Luhn/regex/confidence-validated PII redaction with `0%` Head 1/2 drift (`18.10 ms` single-prompt steady-state, `0.95 ms/prompt` at `bs=32`). |
+| **FastAPI Proxy & Output Ring Buffer** | **Next Up (Stub)** | [src/proxy/server.py](src/proxy/server.py) and [src/proxy/ring_buffer.py](src/proxy/ring_buffer.py) — streaming SSE boundary redaction and HTTP proxy orchestration. |
 | **Single-Request `<10ms` Optimization** | **Planned** | [benchmarks/latency_arena.py](benchmarks/latency_arena.py) — `torch.compile` CUDA Graphs / ONNX Runtime / TensorRT export for `batch=1` `< 10 ms` latency (current eager `batch=1` is ~`29–32 ms`). |
 
 ---
@@ -57,36 +57,43 @@ flowchart LR
 
 ```text
 configs/
-  config.yaml                      # Model, normalizer, head, Head 1 & Head 2 training config
+  config.yaml                      # Model, normalizer, head, Head 1/2/3 training & validator config
   models.yaml                      # Enabled LLM registry, pricing, capabilities & routing weights
 docs/
   DATASETS.md                      # Active Head 1 dataset inventory & splits
   HEAD1_SECURITY.md                # Head 1 engineering report, decisions & benchmarks
   HEAD2_ROUTING.md                 # Head 2 distillation, evaluation & router calibration report
+  HEAD3_PII.md                     # Head 3 IO ScalarMix NER, validator & test report
 src/
+  inference.py                     # Unified GlaDosPipeline (Head 1 + Head 2 + Head 3 + redaction)
+  pii_validator.py                 # Whitespace-gap span merger + deterministic PIIValidator rules
   router.py                        # Vectorized asymmetric-deficit + log-cost ModelRouter
   models/
     _config.py                     # Shared YAML config & dtype resolution
-    mmbert.py                      # MMBertBackbone (shared encoder)
+    mmbert.py                      # MMBertBackbone (shared encoder + hidden states)
     security_head.py               # SecurityHead (Head 1: Benign vs. Unsafe)
     router_head.py                 # RouterHead (Head 2: 5D continuous complexity regression)
-    pii_ner_head.py                # PIINERHead stub (Head 3)
+    pii_ner_head.py                # TokenConvNERHead + ScalarMix (Head 3: 12-class IO NER)
   preprocessor/
     normalizer.py                  # PreTokenizerNormalizer (Base64/Hex/URL/Rot13)
   training/
-    dataset.py                     # Security & Routing datasets, dynamic collators & splits
+    dataset.py                     # Security, Routing & PII datasets, dynamic collators & splits
     security/
       prepare_data_security.py     # 40/40/20 text + benign code/CLI dataset builder
       train_head1.py               # Two-phase BF16 trainer, FPR selector & calibrator
     routing/
       prepare_data_routing.py      # Teacher distillation, 5-bin stratification & RouteLLM split
       train_head2.py               # Frozen-backbone Head 2 trainer & unified checkpointer
+    pii/
+      prepare_data_pii.py          # 26k multi-source PII + clean negative parquet builder
+      map_and_split_pii.py         # Label canonicalization (97 -> 11) & hash-disjoint 85/15 split
+      train_head3.py               # Frozen-backbone 7-layer ScalarMix Conv1d IO NER trainer
   proxy/
     ring_buffer.py                 # OutputRingBuffer stub
     server.py                      # FastAPI proxy stub
 benchmarks/
-  curated_cases.py                 # 150 unique text-security regression cases
-  dry_run_suite.py                 # Interactive & CLI suite grading Head 1, Head 2 & ModelRouter
+  curated_cases.py                 # Separated suites: HEAD1_SUITE (230), HEAD2_SUITE (38), HEAD3_SUITE (36)
+  dry_run_suite.py                 # Interactive (/1, /2, /3) & CLI suite grading all 3 heads + router
   latency_arena.py                 # ONNX/TensorRT benchmark stub
 ```
 
@@ -106,13 +113,17 @@ uv sync --extra dev
 .venv/bin/python src/training/routing/prepare_data_routing.py
 .venv/bin/python src/training/routing/train_head2.py
 
-# 4. Run the curated dry-run suite + ModelRouter on the unified Head 1 + Head 2 checkpoint
-.venv/bin/python benchmarks/dry_run_suite.py \
-  --checkpoint checkpoints/head2_routing/head2_routing_mmbert-base_20261205_014820_bs32_e5_e5_mae-0.0697_r-0.8788.pt \
-  --suite
+# 4. Prepare/map the 26k PII corpus and train Head 3 on the frozen Head 2 checkpoint
+.venv/bin/python src/training/pii/prepare_data_pii.py
+.venv/bin/python src/training/pii/map_and_split_pii.py
+.venv/bin/python src/training/pii/train_head3.py
 
-# 5. Smoke-test ModelRouter standalone (< 0.015 ms per route)
+# 5. Run separated dry-run suites (/1, /2, /3) or interactive shell on the unified checkpoint
+.venv/bin/python benchmarks/dry_run_suite.py --checkpoint 0 --suite
+
+# 6. Smoke-test ModelRouter (< 0.015 ms per route) & unified GlaDosPipeline inference
 .venv/bin/python src/router.py
+.venv/bin/python src/inference.py --checkpoint 0 --batch
 ```
 
 ---
@@ -121,4 +132,5 @@ uv sync --extra dev
 
 - **[Head 1 Engineering Report](docs/HEAD1_SECURITY.md):** Design justifications, dataset iteration history (`Iteration 1 -> 4`), and held-out & curated benchmarks.
 - **[Head 2 & Router Engineering Report](docs/HEAD2_ROUTING.md):** 5D complexity distillation, frozen-backbone training results, and empirical RouteLLM calibration.
+- **[Head 3 PII Engineering Report](docs/HEAD3_PII.md):** 12-class `IO` tagging, 7-layer `ScalarMix`, `PIIValidator` rules, and held-out/dry-run benchmarks.
 - **[Dataset Documentation](docs/DATASETS.md):** Sources, filtering rules, and splits used for the security corpus.
