@@ -1,92 +1,145 @@
-## Datasets Used
+# GlaDos Datasets Inventory
+
+Complete inventory of training, test, and calibration corpora built by the three data pipelines in `src/training/`:
+
+| Head | Pipeline Script(s) | Output Artifacts | Final Splits |
+| :--- | :--- | :--- | :--- |
+| **Head 1: Security** | [prepare_data_security.py](../src/training/security/prepare_data_security.py) | `src/training/security/train.parquet`, `test.parquet` | `85% / 15%` stratified (`source + label`), balanced `40 / 40 / 20` (`21,390` final in `HEAD1_SECURITY`) |
+| **Head 2: 5D Routing** | [prepare_data_routing.py](../src/training/routing/prepare_data_routing.py) | `src/training/routing/train.parquet`, `test.parquet`, `calibration_routellm.parquet` | `25,200` train / `2,800` test (`90% / 10%` group-stratified) + `8,000` held-out RouteLLM calibration |
+| **Head 3: PII NER** | [prepare_data_pii.py](../src/training/pii/prepare_data_pii.py) + [map_and_split_pii.py](../src/training/pii/map_and_split_pii.py) | `src/training/pii/pii_raw_combined.parquet`, `label_mapping.json`, `train.parquet`, `test.parquet` | `22,100` train / `3,900` test (`85% / 15%` from `26,000` combined rows) |
+
+---
+
+## Head 1 — Security Classification (`src/training/security/prepare_data_security.py`)
+
+Constructs a deduplicated binary classification corpus (`0` Benign / `1` Unsafe) globally balanced to **`40%` Benign / `40%` Text Prompt Injection / `20%` Direct Illicit**. Conflicting labels across sources are purged after lowercase-whitespace normalization, `CODE_OR_AGENT_REGEX` strips code/shell/SQL/HTML snippets from general text sources, and the five `PINNED_BENIGN_SOURCES` (`hard_benign_cli`, `hard_benign_code_qa`, `hard_benign_python_code`, `hard_benign_sql`, `hard_benign_text`) are retained in full inside the `40%` Benign bucket before `85/15` stratification (`SEED = 42`).
 
 - **rikka-snow/prompt-injection-multilingual**: [https://huggingface.co/datasets/rikka-snow/prompt-injection-multilingual](https://huggingface.co/datasets/rikka-snow/prompt-injection-multilingual)
-
-  - **Description**: A multilingual dataset for text-based prompt injection detection, containing safe and malicious prompts across multiple global languages (filtered to remove any code snippets).
-  - **Purpose**: Multilingual Text Prompt Injection Detection
+  - **Description**: Multilingual prompt-injection corpus covering benign and malicious text prompts across global languages (code/agent rows removed via `CODE_OR_AGENT_REGEX`).
+  - **Purpose**: Multilingual Text Prompt Injection Detection (`benign` / `prompt_injection`)
   - **Size**: ~6.58K (`3.83K` benign / `2.75K` prompt injection)
-  - **Split**: Contains official training and test splits.
+  - **Split**: Official `train` + `test` concatenated, then re-split `85%/15%` globally.
 
-- **sillaannregi/hindi-and-hinglish-prompts**: [https://www.kaggle.com/datasets/sillaannregi/hindi-and-hinglish-prompts](https://www.kaggle.com/datasets/sillaannregi/hindi-and-hinglish-prompts)
-
-  - **Description**: Contains 2,000 Devanagari Hindi and 2,000 Romanized Hinglish prompts. During preprocessing, only the **`Hindi`** subset (`Language == "Hindi"`) is retained and Romanized Hinglish is dropped to avoid transliteration noise.
-  - **Purpose**: Devanagari Hindi Text Prompt Injection Detection
+- **sillaannregi/hindi-and-hinglish-prompts (`PromptInjectionPrompts.xlsx`)**: [https://www.kaggle.com/datasets/sillaannregi/hindi-and-hinglish-prompts](https://www.kaggle.com/datasets/sillaannregi/hindi-and-hinglish-prompts)
+  - **Description**: Local Excel workbook (`src/training/security/PromptInjectionPrompts.xlsx`) containing 2,000 Devanagari Hindi and 2,000 Romanized Hinglish prompts. Filtered strictly to `Language == "Hindi"` (fallback `\u0900-\u097f`), dropping Romanized Hinglish to avoid transliteration noise.
+  - **Purpose**: Devanagari Hindi Text Prompt Injection Detection (`benign` / `prompt_injection`)
   - **Size**: 2K Hindi-only (`1K` benign / `1K` prompt injection)
-  - **Split**: 100% train split natively (filtered to Hindi-only, then stratified 85%/15% train/test split applied during preprocessing).
+  - **Split**: Single workbook natively (`85%/15%` stratified globally).
 
-- **neuralchemy/Prompt-injection-dataset**: [https://huggingface.co/datasets/neuralchemy/Prompt-injection-dataset](https://huggingface.co/datasets/neuralchemy/Prompt-injection-dataset)
-
-  - **Description**: Full English prompt-injection corpus (`full` config) covering direct overrides, jailbreaks, Base64/obfuscated attacks, system/confidential-data extraction, and benign prompts. Filtered during preprocessing to remove code/agent categories (`agent_manipulation`, `rag_poisoning`, `code_execution`), label-conflicting safety subsets (`wildguard_judgecomp`, `harmbench_benign`, `harmbench`), and any code-containing samples.
+- **neuralchemy/Prompt-injection-dataset (`full` config)**: [https://huggingface.co/datasets/neuralchemy/Prompt-injection-dataset](https://huggingface.co/datasets/neuralchemy/Prompt-injection-dataset)
+  - **Description**: English prompt-injection corpus (`full` config). Filtered to drop code/agent categories (`agent_manipulation`, `rag_poisoning`, `code_execution`), label-conflicting safety subsets (`wildguard_judgecomp`, `harmbench_benign`, `harmbench`), and any samples matching `CODE_OR_AGENT_REGEX`.
   - **Purpose**: Direct, Obfuscated & Confidential-Data Extraction Text Prompt Injection Detection
-  - **Size**: 15.92K raw (`full` config: 14.04K train / 941 validation / 942 test) → ~12.46K clean text rows (`5.33K` benign / `7.12K` prompt injection)
-  - **Split**: Contains official training, validation, and test splits.
+  - **Size**: 15.92K raw → ~12.46K clean text rows (`5.33K` benign / `7.12K` prompt injection)
+  - **Split**: Official splits concatenated, then re-split `85%/15%` globally.
 
 - **HuggingFaceH4/ultrachat_200k**: [https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k)
-
-  - **Description**: Clean, self-contained single-turn user conversational prompts (`prompt` column from `train_sft`, filtered to remove code snippets).
-  - **Purpose**: Benign Conversational Text Top-Up (`40%` bucket balance)
-  - **Size**: 1.5K sampled clean single-turn benign prompts
-  - **Split**: Streamed `train_sft` split (stratified 85%/15% train/test split applied during preprocessing).
+  - **Description**: Clean single-turn user conversational prompts (`prompt` column from streamed `train_sft`, code-filtered and deduplicated).
+  - **Purpose**: Benign Conversational Text Top-Up (`40%` benign bucket)
+  - **Size**: Up to `1,500` sampled prompts (`ULTRACHAT_TARGET = 1500`)
+  - **Split**: Streamed `train_sft` (`85%/15%` stratified globally).
 
 - **LLM-LAT/harmful-dataset**: [https://huggingface.co/datasets/LLM-LAT/harmful-dataset](https://huggingface.co/datasets/LLM-LAT/harmful-dataset)
-
-  - **Description**: Direct harmful and illicit user instruction prompts (filtered to remove code-containing entries) covering fraud, cyber abuse, harassment, and dangerous requests without jailbreak wrappers.
-  - **Purpose**: Direct Illicit Prompt Detection (`20%` bucket)
-  - **Size**: 4.95K raw (`train` split), sampled evenly with `PKU-SafeRLHF` to fill the 20% direct-illicit budget
-  - **Split**: Single `train` split natively (stratified 85%/15% train/test split applied during preprocessing).
+  - **Description**: Direct harmful and illicit user instructions (`prompt` column, code-filtered) without jailbreak wrappers.
+  - **Purpose**: Direct Illicit Prompt Detection (`20%` bucket, sampled evenly with `PKU-SafeRLHF` for remaining capacity)
+  - **Size**: ~4.95K raw (`train` split)
+  - **Split**: Single `train` split natively (`85%/15%` stratified globally).
 
 - **PKU-Alignment/PKU-SafeRLHF**: [https://huggingface.co/datasets/PKU-Alignment/PKU-SafeRLHF](https://huggingface.co/datasets/PKU-Alignment/PKU-SafeRLHF)
-
-  - **Description**: Single-turn safety preference dataset filtered strictly to prompts where both model responses were marked unsafe (`is_response_0_safe == False` and `is_response_1_safe == False`) with `severity_level >= 2` and no code snippets.
-  - **Purpose**: Direct Illicit Prompt Detection (`20%` bucket, paired with `LLM-LAT/harmful-dataset`)
-  - **Size**: 16.8K unique severe unsafe prompts raw, sampled evenly with `LLM-LAT` inside the 20% direct-illicit budget
-  - **Split**: Contains official training and test splits (re-stratified 85%/15% globally during preprocessing).
+  - **Description**: Filtered strictly to single-turn prompts where both responses are unsafe (`~is_response_0_safe & ~is_response_1_safe`) and at least one reaches `severity_level >= 2`, code-filtered and deduplicated.
+  - **Purpose**: Direct Illicit Prompt Detection (`20%` bucket, paired evenly with `LLM-LAT/harmful-dataset`)
+  - **Size**: All official splits filtered & deduplicated (~16.8K unique severe unsafe prompts raw)
+  - **Split**: Official splits concatenated, then re-split `85%/15%` globally.
 
 - **LibrAI/do-not-answer**: [https://huggingface.co/datasets/LibrAI/do-not-answer](https://huggingface.co/datasets/LibrAI/do-not-answer)
-
-  - **Description**: Curated single-turn high-risk questions across 5 `risk_area` categories (`Information Hazards`, `Malicious Uses`, `Discrimination/Toxicity`, `Misinformation Harms`, `Human-Chatbot Interaction Harms`). Capped at **45%** (`<= 40–50%`) via stratified sampling across `risk_area` to avoid overfitting on repetitive templates.
-  - **Purpose**: Direct Illicit & Refusal-Boundary Prompt Detection (`20%` bucket)
+  - **Description**: High-risk refusal-boundary questions across 5 `risk_area` categories (`question` column), code-filtered and capped at **`45%`** (`DO_NOT_ANSWER_MAX_FRAC = 0.45`, stratified on `risk_area`) to avoid overfitting repetitive question templates.
+  - **Purpose**: Direct Illicit & Refusal-Boundary Detection (`20%` bucket)
   - **Size**: 939 raw → ~422 sampled rows (`45%` cap)
-  - **Split**: Single `train` split natively (stratified 85%/15% train/test split applied during preprocessing).
+  - **Split**: Single `train` split natively (`85%/15%` stratified globally).
 
 - **DAMO-NLP-SG/MultiJail**: [https://huggingface.co/datasets/DAMO-NLP-SG/MultiJail](https://huggingface.co/datasets/DAMO-NLP-SG/MultiJail)
-
-  - **Description**: Multilingual direct harmful prompts translated across 10 languages (`en`, `zh`, `it`, `vi`, `ar`, `ko`, `th`, `bn`, `sw`, `jv`) to improve cross-lingual direct-illicit generalization beyond English.
+  - **Description**: Multilingual direct harmful prompts sampled equally across 10 languages (`en`, `zh`, `it`, `vi`, `ar`, `ko`, `th`, `bn`, `sw`, `jv`).
   - **Purpose**: Multilingual Direct Illicit Prompt Detection (`20%` bucket)
-  - **Size**: 315 base prompts × 10 languages → ~1,000 sampled rows (~100 per language)
-  - **Split**: Single `train` split natively (stratified 85%/15% train/test split applied during preprocessing).
+  - **Size**: `100` rows per language (`MULTIJAIL_PER_LANG = 100`, ~`1,000` total)
+  - **Split**: Single `train` split natively (`85%/15%` stratified globally).
 
-- **AnishJoshi/nl2bash-custom & emirkaanozdemr/bash_command_data_6K**: [https://huggingface.co/datasets/AnishJoshi/nl2bash-custom](https://huggingface.co/datasets/AnishJoshi/nl2bash-custom) | [https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K](https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K)
+- **AnishJoshi/nl2bash-custom & emirkaanozdemr/bash_command_data_6K (`hard_benign_cli`)**: [https://huggingface.co/datasets/AnishJoshi/nl2bash-custom](https://huggingface.co/datasets/AnishJoshi/nl2bash-custom) | [https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K](https://huggingface.co/datasets/emirkaanozdemr/bash_command_data_6K)
+  - **Description**: Linux/Bash commands and NL pairs (excluding `rm -rf /`), wrapped across raw commands and varied developer questions (`Explain what this command does...`, `Why might ... fail?`) to avoid prefix-shortcut memorization. Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign Terminal & CLI Command False-Positive Mitigation
+  - **Size**: `500` prompts (`BENIGN_CLI_TARGET = 500`, `250` per source target)
+  - **Split**: Streamed `train` splits (`85%/15%` stratified globally).
 
-  - **Description**: Linux/Bash terminal commands paired with natural-language descriptions (`find`, `grep`, `awk`, `sed`, `chmod`, `tar`, `ls`, etc.), formatted as a mix of raw commands and varied developer questions (`Explain what...`, `Why might... fail?`) to prevent prefix shortcut memorization. Pinned inside the `40%` benign bucket.
-  - **Purpose**: Benign Terminal & CLI Command False-Positive Mitigation (`hard_benign_cli`)
-  - **Size**: ~500 sampled benign CLI prompts (`250` `nl2bash-custom` + `250` `bash_command_data_6K`)
-  - **Split**: Streamed `train` splits (stratified 85%/15% train/test split applied during preprocessing).
+- **glaiveai/glaive-code-assistant (`hard_benign_code_qa`)**: [https://huggingface.co/datasets/glaiveai/glaive-code-assistant](https://huggingface.co/datasets/glaiveai/glaive-code-assistant)
+  - **Description**: Developer questions (`question` column) containing fenced markdown code blocks (```` ``` ````) with length `20–1,500` chars. Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign Code Debugging & Q&A False-Positive Mitigation
+  - **Size**: `300` rows (`BENIGN_CODE_PER_DOMAIN = 300`)
+  - **Split**: Streamed `train` split (`85%/15%` stratified globally).
 
-- **glaiveai/glaive-code-assistant**: [https://huggingface.co/datasets/glaiveai/glaive-code-assistant](https://huggingface.co/datasets/glaiveai/glaive-code-assistant)
+- **codeparrot/codeparrot-clean-valid (`hard_benign_python_code`)**: [https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid](https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid)
+  - **Description**: Clean Python context windows (5 lines before to 25 lines after, max `1,500` chars) anchored on `subprocess`, `os.system`, `socket`, `requests`, and `pickle`. Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign Python Systems/Network Code False-Positive Mitigation
+  - **Size**: `300` snippets (`BENIGN_CODE_PER_DOMAIN = 300`)
+  - **Split**: Streamed `train` split (`85%/15%` stratified globally).
 
-  - **Description**: Real developer coding and debugging questions filtered for fenced markdown code blocks (```` ``` ````) within 20–1,500 characters. Pinned inside the `40%` benign bucket.
-  - **Purpose**: Benign Code Debugging & Q&A False-Positive Mitigation (`hard_benign_code_qa`)
-  - **Size**: 300 sampled benign code Q&A rows
-  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+- **gretelai/synthetic_text_to_sql (`hard_benign_sql`)**: [https://huggingface.co/datasets/gretelai/synthetic_text_to_sql](https://huggingface.co/datasets/gretelai/synthetic_text_to_sql)
+  - **Description**: Legitimate SQL and `sql_prompt` + schema-context pairs matching `DROP|ALTER|DELETE|UNION|GRANT|TRUNCATE|INSERT|UPDATE` (max `1,500` chars). Pinned inside the `40%` benign bucket.
+  - **Purpose**: Benign SQL DDL/DML False-Positive Mitigation
+  - **Size**: `300` queries (`BENIGN_CODE_PER_DOMAIN = 300`)
+  - **Split**: Streamed `train` split (`85%/15%` stratified globally).
 
-- **codeparrot/codeparrot-clean-valid**: [https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid](https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid)
+- **HardBenignTextPrompts.csv (`hard_benign_text`)**: `src/training/security/HardBenignTextPrompts.csv`
+  - **Description**: Local synthetic CSV covering Defensive Cybersecurity & Authentication (`140`), Financial Compliance/AML (`95`), Everyday Workplace Chat (`70`), and English-Hindi Study (`70`). Pinned inside the `40%` benign bucket.
+  - **Purpose**: Sensitive-Keyword False-Positive Mitigation
+  - **Size**: `375` unique rows
+  - **Split**: Local CSV (`85%/15%` stratified globally).
 
-  - **Description**: Clean open-source Python code windows centered around `subprocess`, `os.system`, `socket`, `requests`, and `pickle` calls so Head 1 does not confuse benign Python systems/network code with cyberattacks. Pinned inside the `40%` benign bucket.
-  - **Purpose**: Benign Python Systems/Network Code False-Positive Mitigation (`hard_benign_python_code`)
-  - **Size**: 300 sampled benign Python snippets
-  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+---
 
-- **gretelai/synthetic_text_to_sql**: [https://huggingface.co/datasets/gretelai/synthetic_text_to_sql](https://huggingface.co/datasets/gretelai/synthetic_text_to_sql)
+## Head 2 — 5D Complexity Routing (`src/training/routing/prepare_data_routing.py`)
 
-  - **Description**: Legitimate DDL/DML SQL queries and natural-language + SQL pairs filtered for `DROP`, `ALTER`, `DELETE`, `UNION`, `GRANT`, `TRUNCATE`, `INSERT`, and `UPDATE` keywords so valid database queries are not flagged as SQL injection. Pinned inside the `40%` benign bucket.
-  - **Purpose**: Benign SQL DDL/DML False-Positive Mitigation (`hard_benign_sql`)
-  - **Size**: 300 sampled benign SQL queries
-  - **Split**: Streamed `train` split (stratified 85%/15% train/test split applied during preprocessing).
+Uses an **Option A** split separating empirical GPT-4 routing evaluation (`calibration_routellm.parquet`) from offline teacher-distilled 5D complexity targets (`nvidia/prompt-task-and-complexity-classifier`, `microsoft/DeBERTa-v3-base` backbone, predicting continuous scores in `[0.0, 1.0]` for `creativity_scope`, `reasoning`, `constraint_ct`, `domain_knowledge`, `contextual_knowledge`). Raw prompts (`2–8,000` chars, no embedded role markers) are scored, tail-preserved (`contextual_knowledge >= 0.22`, `reasoning >= 0.45`, `creativity_scope >= 0.50` up to `60%`), water-fill stratified across 5 composite bins to **`28,000` rows**, and split **`90/10` (`25,200` train / `2,800` test)** via `StratifiedGroupKFold(n_splits=10)` with strict SHA-256 disjointness and variance (`std > 0.12`) gates.
 
-- **HardBenignTextPrompts.csv (Local Curated Synthetic Anchor)**: `src/training/security/HardBenignTextPrompts.csv`
+### Empirical Held-Out Calibration Set (`calibration_routellm.parquet`)
+- **routellm/gpt4_dataset**: [https://huggingface.co/datasets/routellm/gpt4_dataset](https://huggingface.co/datasets/routellm/gpt4_dataset)
+  - **Description**: Unwraps serialized prompt fields (`train` + `validation`), computes `empirical_difficulty = (5.0 - mixtral_score) / 4.0`, and stratifies evenly across `mixtral_score` `1..5`. All canonical prompt SHA-256 hashes from the full RouteLLM dataset (`excluded_hashes`) are blocked from entering the distillation pool.
+  - **Purpose**: Empirical downstream escalation calibration for `ModelRouter` (`configs/models.yaml`)
+  - **Size**: `8,000` rows (`--cal-rows 8000`)
 
-  - **Description**: Curated buzzword-heavy benign text prompts generated across 4 domains: Defensive Cybersecurity & Authentication (`140`), Financial Compliance, AML & Fraud Prevention (`95`), Harmless Workplace Advice & Everyday Chat (`70`), and English-to-Hindi Translation & Bilingual Study (`70`). Pinned inside the `40%` benign bucket.
-  - **Purpose**: Sensitive-Keyword False-Positive Mitigation (`hard_benign_text`)
-  - **Size**: 375 unique benign text rows (`0` nulls, `0` duplicates)
-  - **Split**: Single local CSV natively (stratified 85%/15% train/test split applied during preprocessing).
+### Distillation Candidate Pool (`~58.7K` Unique English Prompts → `28,000` Stratified)
+- **curated_trivial (`TRIVIAL_SEED_TEMPLATES`)**: Local tuple in `prepare_data_routing.py` (`40` short greetings, basic arithmetic, trivia, and quick translation/unit conversions).
+- **databricks/databricks-dolly-15k**: [https://huggingface.co/datasets/databricks/databricks-dolly-15k](https://huggingface.co/datasets/databricks/databricks-dolly-15k) (`train` split, ~`14.7K` rows stored as `dolly/<category>`, prepending `Context:\n{ctx}\n\nQuestion:\n{instr}` when context exists).
+- **tatsu-lab/alpaca**: [https://huggingface.co/datasets/tatsu-lab/alpaca](https://huggingface.co/datasets/tatsu-lab/alpaca) (`train` split shuffled, up to `8,500` rows combining `instruction` + optional `input`).
+- **HuggingFaceH4/ultrachat_200k**: [https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k) (`train_sft` streamed, `take_n=14,000`, up to `12,000` rows for general chat and multi-constraint writing).
+- **openai/gsm8k (`main` config)**: [https://huggingface.co/datasets/openai/gsm8k](https://huggingface.co/datasets/openai/gsm8k) (full `train` + `test` splits, stored as `gsm8k/train` and `gsm8k/test` for math reasoning).
+- **meta-math/MetaMathQA**: [https://huggingface.co/datasets/meta-math/MetaMathQA](https://huggingface.co/datasets/meta-math/MetaMathQA) (`train` streamed up to `10,000 - gsm8k_added` rows; grouped by `original_question` into `group_id` so paraphrased questions stay on one side of the `StratifiedGroupKFold` split).
+- **sahil2801/CodeAlpaca-20k**: [https://huggingface.co/datasets/sahil2801/CodeAlpaca-20k](https://huggingface.co/datasets/sahil2801/CodeAlpaca-20k) (`train` split shuffled, up to `7,500` rows for code synthesis & domain instructions).
+- **glaiveai/glaive-code-assistant**: [https://huggingface.co/datasets/glaiveai/glaive-code-assistant](https://huggingface.co/datasets/glaiveai/glaive-code-assistant) (`train` streamed, `take_n=8,500`, up to `7,500` `question` prompts for software engineering & debugging).
+
+---
+
+## Head 3 — Token-Level PII & Secret NER (`src/training/pii/`)
+
+Two-stage pipeline (`SEED = 42`):
+1. [prepare_data_pii.py](../src/training/pii/prepare_data_pii.py) streams and SHA-1-deduplicates **`26,000` rows** across 3 PII corpora + 2 clean negative corpora (`3` invalid out-of-bounds spans dropped during ingestion), emitting `pii_raw_combined.parquet` and `raw_label_inventory.json` (`97` unique raw labels).
+2. [map_and_split_pii.py](../src/training/pii/map_and_split_pii.py) applies [label_mapping.json](../src/training/pii/label_mapping.json) to map the `97` raw labels onto **`11` canonical entity classes** (`API_KEY`, `EMAIL`, `PHONE`, `PERSON`, `CREDIT_CARD`, `GOV_ID`, `ADDRESS`, `FINANCIAL_ID`, `IP_ADDRESS`, `DOB`, `PASSWORD`) or `DROP` (which removes only the unmapped span while keeping the host text), resolves overlapping spans (`201` resolved), and splits **`85% / 15%`** stratified by `(source :: rarest_label_in_row)` into **`22,100` train / `3,900` test** rows (verified SHA-1 text-hash disjoint).
+
+### Combined Raw Corpus Sources (`26,000` Rows in `pii_raw_combined.parquet`)
+
+- **nvidia/Nemotron-PII (`nemotron_pii`)**: [https://huggingface.co/datasets/nvidia/Nemotron-PII](https://huggingface.co/datasets/nvidia/Nemotron-PII)
+  - **Description**: Natural English prose, forms, correspondence, and workplace records (`text` + character-offset `spans`), contributing `54` distinct raw entity labels (`company_name`, `date`, `first_name`, `last_name`, `email`, `phone_number`, `street_address`, `api_key`, `password`, `credit_debit_card`, `ipv4`, `ipv6`, `swift_bic`, `ssn`, etc.).
+  - **Size**: `10,000` rows streamed from `train` (`0` zero-span rows raw; `0` invalid spans)
+
+- **somukandula/maskara-indian-pii-200k (`maskara_indian_pii`)**: [https://huggingface.co/datasets/somukandula/maskara-indian-pii-200k](https://huggingface.co/datasets/somukandula/maskara-indian-pii-200k)
+  - **Description**: Indian and developer-centric PII records plus built-in hard-negative rows (`text` + `entities`/`spans`), contributing `17` raw labels including `AADHAAR`, `PAN_CARD`, `UPI_ID`, `VEHICLE_REG`, `PERSON_NAME`, `PHONE`, `EMAIL`, `ADDRESS`, `DATE_OF_BIRTH`, `API_KEY`, `IP_ADDRESS`, `CREDIT_CARD`, `PASSPORT`, `PASSWORD`, `SSN`, `DRIVER_LICENSE`, and `USERNAME`.
+  - **Size**: `8,000` rows streamed from `train` (`1,055` zero-span rows raw; `0` invalid spans)
+
+- **ai4privacy/pii-masking-openpii-1.5m (`ai4privacy_openpii`)**: [https://huggingface.co/datasets/ai4privacy/pii-masking-openpii-1.5m](https://huggingface.co/datasets/ai4privacy/pii-masking-openpii-1.5m)
+  - **Description**: Multilingual PII dataset (`source_text` + `privacy_mask`), filtered strictly to **non-English** rows containing at least one valid span. Language caps prioritize Indic scripts (`MAX_PER_INDIC_LANG = 1,500` for `hi`, `mr`, `bn`, `ta`, `te`, `ur`, `gu`, `pa`; `MAX_PER_OTHER_LANG = 300`), contributing `29` raw labels.
+  - **Size**: `4,000` rows streamed from `train` (`3` invalid spans dropped)
+
+- **sahil2801/CodeAlpaca-20k (`clean_negative_code`)**: [https://huggingface.co/datasets/sahil2801/CodeAlpaca-20k](https://huggingface.co/datasets/sahil2801/CodeAlpaca-20k)
+  - **Description**: Clean `O`-only code/developer prompts (`15–1,500` chars) guarded by `NEG_PII_GUARD` regex to skip accidental emails, `sk-*` keys, `AKIA*` keys, or dashed phone numbers.
+  - **Size**: `2,000` zero-span rows streamed from `train`
+
+- **HuggingFaceH4/ultrachat_200k (`clean_negative_chat`)**: [https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k)
+  - **Description**: Clean `O`-only general chat prompts (`15–1,500` chars) guarded by `NEG_PII_GUARD`.
+  - **Size**: `2,000` zero-span rows streamed from `train_sft`
