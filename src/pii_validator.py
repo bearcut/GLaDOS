@@ -123,6 +123,7 @@ def extract_pii_entities(
                     "end": e,
                     "text": text[s:e],
                     "score": sum(scores) / max(1, len(scores)),
+                    "_cnt": len(scores),
                 }
             )
             active = None
@@ -159,7 +160,29 @@ def extract_pii_entities(
             active["scores"].append(conf)
 
     _flush()
-    return entities
+    if not entities:
+        return entities
+
+    # Merge adjacent same-label spans separated only by whitespace (e.g. standalone SentencePiece spaces before numbers)
+    merged: list[dict[str, Any]] = [entities[0]]
+    for curr in entities[1:]:
+        prev = merged[-1]
+        if (
+            prev["label"] == curr["label"]
+            and text[int(prev["end"]) : int(curr["start"])].strip() == ""
+        ):
+            prev_cnt = int(prev.pop("_cnt", 1))
+            curr_cnt = int(curr.get("_cnt", 1))
+            tot_cnt = prev_cnt + curr_cnt
+            prev["end"] = int(curr["end"])
+            prev["text"] = text[int(prev["start"]) : int(prev["end"])]
+            prev["score"] = (float(prev["score"]) * prev_cnt + float(curr["score"]) * curr_cnt) / tot_cnt
+            prev["_cnt"] = tot_cnt
+        else:
+            prev.pop("_cnt", None)
+            merged.append(curr)
+    merged[-1].pop("_cnt", None)
+    return merged
 
 
 def redact_pii_text(text: str, entities: Sequence[Mapping[str, Any]]) -> str:
