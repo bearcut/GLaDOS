@@ -25,6 +25,7 @@ dependencies = [
     "rich>=13.7.0",
     "pyyaml>=6.0.3",
     "seqeval>=1.2.2",
+    "maturin>=1.16.0",
 ]
 
 [[tool.uv.index]]
