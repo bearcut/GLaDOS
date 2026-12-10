@@ -21,3 +21,4 @@ wheels/
 # Model checkpoints & training outputs
 checkpoints/
 runs/
+instructions.md
