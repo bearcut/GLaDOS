@@ -1,3 +1,6 @@
+from sympy.physics.units import me
+from xxlimited import Str
+from typing import List
 from accelerate.commands.menu.keymap import i
 from fsspec import asyn
 from pyexpat import model
@@ -26,13 +29,23 @@ for items in raw_models["models"]:
 
 models = StrEnum("models",active_model)
 
-#class resp(BaseModel):
+class message(BaseModel):
+    role: str
+    content: str
+
+class response(BaseModel):
+    model: str | None
+    messages: list[message] = []
 
 app = FastAPI(title="GlaDos Inspection Proxy")
 
 @app.get("/v1/models")
 def model_info():
     return active_model
+
+@app.post("/v1/chat/completion")
+async def get_response(response : response):
+    return response
 
 if __name__ == "__main__":
     main()
