@@ -1,13 +1,17 @@
+from sympy.printing.numpy import func
+from operator import le, ge
+from sympy import false
 from sympy.logic import inference
-from sympy.physics.units import me
+from sympy.physics.units import me, temperature
 from xxlimited import Str
-from typing import List
+from typing import List, Any
 from accelerate.commands.menu.keymap import i
 from fsspec import asyn
 from pyexpat import model
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel,Field
 from enum import StrEnum
+from typing import Annotated,Literal
 import yaml
 from pathlib import Path
 from models.mmbert import MMBertBackbone
@@ -31,26 +35,41 @@ for items in raw_models["models"]:
 models = StrEnum("models",active_model)
 
 #start the model from checkpoints
-pipe = GlaDosPipeline()
+# pipe = GlaDosPipeline()
 
 class message(BaseModel):
-    role: str
-    content: str
+    role: Literal["system","developer","user",'assistant',"tool"]
+    content: str | None
 
-class response(BaseModel):
-    model: str | None
+class function(BaseModel):
+    name: str
+    description: str | None
+    parameters:Any | None = None
+    strict: bool | None = None
+
+class tool(BaseModel):
+    type: Literal["function"] = "function"
+    function: function
+
+class ChatCompletionRequest(BaseModel):
+    model: str | None = None
     messages: list[message] = []
+    stream: bool = False
+    temperature: Annotated[float,Field(ge=0),Field(le=2)] = 1.0
+    max_token: int | None = None
+    tools: list[tool] | None = None
+    tool_choice: str | None = None
+    resoning_effort: str | None = None
 
-app = FastAPI(title="GlaDos Inspection Proxy")
+app = FastAPI(title="GlaDos Guardrail")
 
 @app.get("/v1/models")
 def model_info():
     return active_model
 
-@app.post("/v1/chat/completion")
-async def get_response(response : response):
-    result = pipe.inspect(response.messages[1].content)
-    return result
+@app.post("/v1/chat/completions")
+async def get_response(response : ChatCompletionRequest):
+   return response
 
 if __name__ == "__main__":
     main()
