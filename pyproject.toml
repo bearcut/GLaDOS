@@ -26,6 +26,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "seqeval>=1.2.2",
     "maturin>=1.16.0",
+    "openai>=3.66.0",
 ]
 
 [[tool.uv.index]]

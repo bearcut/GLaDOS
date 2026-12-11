@@ -1,3 +1,5 @@
+from openpyxl.styles.builtins import output
+import re
 from sympy.printing.numpy import func
 from operator import le, ge
 from sympy import false
@@ -18,6 +20,8 @@ from models.mmbert import MMBertBackbone
 from preprocessor.normalizer import PreTokenizerNormalizer
 from proxy.ring_buffer import OutputRingBuffer
 from inference import GlaDosPipeline
+import asyncio
+from fastapi import HTTPException
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MODELS_CONFIG = PROJECT_ROOT / "configs" / "models.yaml"
@@ -35,7 +39,7 @@ for items in raw_models["models"]:
 models = StrEnum("models",active_model)
 
 #start the model from checkpoints
-# pipe = GlaDosPipeline()
+pipe = GlaDosPipeline()
 
 class message(BaseModel):
     role: Literal["system","developer","user",'assistant',"tool"]
@@ -68,8 +72,36 @@ def model_info():
     return active_model
 
 @app.post("/v1/chat/completions")
-async def get_response(response : ChatCompletionRequest):
-   return response
+async def get_response(request: ChatCompletionRequest):
+    user_messages = [
+        msg.content for msg in request.messages
+        if msg.role == "user" and msg.content
+    ]
 
+    if not user_messages:
+        raise HTTPException(status_code=400, detail="No user messages found to inspect.")
+
+    is_unsafe = False
+    redacted_texts = []
+    detected_model_id = None
+
+    for prompt in user_messages:
+        # Use asyncio.to_thread if pipe.inspect is CPU-bound or blocking I/O
+        output = await asyncio.to_thread(pipe.inspect, prompt)
+        res = output.to_dict()
+
+        if res.get("is_unsafe"):
+            is_unsafe = True
+
+        redacted_texts.append(res.get("redacted_text", prompt))
+        detected_model_id = res.get("model_id")
+
+    model_id = request.model or detected_model_id
+
+    return {
+        "blocked": is_unsafe,
+        "model_id": model_id,
+        "redacted_text": "\n".join(redacted_texts),
+    }
 if __name__ == "__main__":
     main()
