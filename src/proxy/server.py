@@ -10,7 +10,7 @@ from typing import List, Any
 from accelerate.commands.menu.keymap import i
 from fsspec import asyn
 from pyexpat import model
-from fastapi import FastAPI
+from fastapi import FastAPI,HTTPException,status
 from pydantic import BaseModel,Field
 from enum import StrEnum
 from typing import Annotated,Literal
@@ -21,7 +21,7 @@ from preprocessor.normalizer import PreTokenizerNormalizer
 from proxy.ring_buffer import OutputRingBuffer
 from inference import GlaDosPipeline
 import asyncio
-from fastapi import HTTPException
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MODELS_CONFIG = PROJECT_ROOT / "configs" / "models.yaml"
@@ -86,7 +86,6 @@ async def get_response(request: ChatCompletionRequest):
     detected_model_id = None
 
     for prompt in user_messages:
-        # Use asyncio.to_thread if pipe.inspect is CPU-bound or blocking I/O
         output = await asyncio.to_thread(pipe.inspect, prompt)
         res = output.to_dict()
         # print(res)
@@ -98,7 +97,11 @@ async def get_response(request: ChatCompletionRequest):
         detected_model_id = res["route_decision"]["name"]
 
     model_id = request.model or detected_model_id
-
+    if is_unsafe:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="GLaDOS has marked your request unfit for ai consumption"
+        )
     return {
         "blocked": is_unsafe,
         "model_name": model_id,
