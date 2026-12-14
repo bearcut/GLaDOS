@@ -22,3 +22,6 @@ wheels/
 checkpoints/
 runs/
 instructions.md
+
+#api keys
+.env

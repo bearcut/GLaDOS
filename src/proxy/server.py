@@ -1,4 +1,4 @@
-from openpyxl.styles.builtins import output
+from os import environ
 import re
 from sympy.printing.numpy import func
 from operator import le, ge
@@ -9,7 +9,7 @@ from xxlimited import Str
 from typing import List, Any
 from accelerate.commands.menu.keymap import i
 from fsspec import asyn
-from pyexpat import model
+from pyexpat import model as md
 from fastapi import FastAPI,HTTPException,status
 from pydantic import BaseModel,Field
 from enum import StrEnum
@@ -21,6 +21,7 @@ from preprocessor.normalizer import PreTokenizerNormalizer
 from proxy.ring_buffer import OutputRingBuffer
 from inference import GlaDosPipeline
 import asyncio
+from openai import AsyncOpenAI
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -29,7 +30,11 @@ FALLBACK_MODELS_CONFIG = PROJECT_ROOT / "configs" / "model.yaml"
 
 with open(DEFAULT_MODELS_CONFIG,"r") as file:
     raw_models = yaml.safe_load(file)
-
+#gemini api
+gemini_client = AsyncOpenAI(
+    api_key=environ["GEMINI_API_KEY"],
+    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+)
 #get active models
 active_model = {}
 for items in raw_models["models"]:
@@ -37,6 +42,9 @@ for items in raw_models["models"]:
         active_model.update({items["name"]:items["id"]})
 
 models = StrEnum("models",active_model)
+
+#regex
+model_split = re.compile(r"/")
 
 #start the model from checkpoints
 pipe = GlaDosPipeline()
@@ -94,7 +102,7 @@ async def get_response(request: ChatCompletionRequest):
             is_unsafe = True
 
         redacted_texts.append(res["redacted_prompt"])
-        detected_model_id = res["route_decision"]["name"]
+        detected_model_id = res["route_decision"]["model_id"]
 
     model_id = request.model or detected_model_id
     if is_unsafe:
@@ -102,9 +110,13 @@ async def get_response(request: ChatCompletionRequest):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="GLaDOS has marked your request unfit for ai consumption"
         )
+
+    model = model_split.split(str(model_id))
+
+
     return {
         "blocked": is_unsafe,
-        "model_name": model_id,
+        "model_name": model,
         "redacted_prompt": "\n".join(redacted_texts),
     }
 if __name__ == "__main__":
