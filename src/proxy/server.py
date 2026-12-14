@@ -89,21 +89,20 @@ async def get_response(request: ChatCompletionRequest):
         # Use asyncio.to_thread if pipe.inspect is CPU-bound or blocking I/O
         output = await asyncio.to_thread(pipe.inspect, prompt)
         res = output.to_dict()
-        print(res)
+        # print(res)
 
         if res.get("is_unsafe"):
             is_unsafe = True
 
         redacted_texts.append(res["redacted_prompt"])
-        detected_model_id = res["route_decision"]["model_id"]
-        print(detected_model_id)
+        detected_model_id = res["route_decision"]["name"]
 
     model_id = request.model or detected_model_id
 
     return {
         "blocked": is_unsafe,
-        "model_id": model_id,
-        "redacted_text": "\n".join(redacted_texts),
+        "model_name": model_id,
+        "redacted_prompt": "\n".join(redacted_texts),
     }
 if __name__ == "__main__":
     main()
