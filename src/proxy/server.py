@@ -1,83 +1,93 @@
-from os import environ
-import re
-from sympy.printing.numpy import func
-from operator import le, ge
-from sympy import false
-from sympy.logic import inference
-from sympy.physics.units import me, temperature
-from xxlimited import Str
-from typing import List, Any
-from accelerate.commands.menu.keymap import i
-from fsspec import asyn
-from pyexpat import model as md
-from fastapi import FastAPI,HTTPException,status
-from pydantic import BaseModel,Field
-from enum import StrEnum
-from typing import Annotated,Literal
-import yaml
-from pathlib import Path
-from models.mmbert import MMBertBackbone
-from preprocessor.normalizer import PreTokenizerNormalizer
-from proxy.ring_buffer import OutputRingBuffer
-from inference import GlaDosPipeline
 import asyncio
-from openai import AsyncOpenAI
+from enum import StrEnum
+from os import environ
+from pathlib import Path
+import re
+import sys
+from typing import Annotated, Any, Literal
+
+from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import JSONResponse, StreamingResponse
+from openai import APIError, AsyncOpenAI
+from pydantic import BaseModel, ConfigDict, Field
+import uvicorn
+import yaml
+
+SRC_ROOT = Path(__file__).resolve().parent.parent
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
+
+from inference import GlaDosPipeline  # noqa: E402
+from models.mmbert import MMBertBackbone  # noqa: E402
+from preprocessor.normalizer import PreTokenizerNormalizer  # noqa: E402
+from proxy.ring_buffer import OutputRingBuffer  # noqa: E402
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MODELS_CONFIG = PROJECT_ROOT / "configs" / "models.yaml"
 FALLBACK_MODELS_CONFIG = PROJECT_ROOT / "configs" / "model.yaml"
 
-with open(DEFAULT_MODELS_CONFIG,"r") as file:
+with open(DEFAULT_MODELS_CONFIG, "r", encoding="utf-8") as file:
     raw_models = yaml.safe_load(file)
-#gemini api
+
+# Gemini OpenAI-compatible client
 gemini_client = AsyncOpenAI(
-    api_key=environ["GEMINI_API_KEY"],
+    api_key=environ.get("GEMINI_API_KEY", ""),
     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
 )
-#get active models
+
+# Active models
 active_model = {}
 for items in raw_models["models"]:
-    if items["enabled"] == True:
-        active_model.update({items["name"]:items["id"]})
+    if items["enabled"] is True:
+        active_model.update({items["name"]: items["id"]})
 
-models = StrEnum("models",active_model)
+models = StrEnum("models", active_model)
 
-#regex
+# Regex
 model_split = re.compile(r"/")
 
-#start the model from checkpoints
+# Start model pipeline from checkpoints
 pipe = GlaDosPipeline()
 
+
 class message(BaseModel):
-    role: Literal["system","developer","user",'assistant',"tool"]
-    content: str | None
+    model_config = ConfigDict(extra="allow")
+    role: Literal["system", "developer", "user", "assistant", "tool"]
+    content: Any = None
+
 
 class function(BaseModel):
     name: str
-    description: str | None
-    parameters:Any | None = None
+    description: str | None = None
+    parameters: Any | None = None
     strict: bool | None = None
+
 
 class tool(BaseModel):
     type: Literal["function"] = "function"
     function: function
 
+
 class ChatCompletionRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
     model: str | None = None
     messages: list[message] = []
     stream: bool = False
-    temperature: Annotated[float,Field(ge=0),Field(le=2)] = 1.0
-    max_token: int | None = None
+    temperature: Annotated[float, Field(ge=0), Field(le=2)] = 1.0
+    max_tokens: int | None = None
     tools: list[tool] | None = None
-    tool_choice: str | None = None
-    resoning_effort: str | None = None
+    tool_choice: Any | None = None
+    reasoning_effort: str | None = None
+
 
 app = FastAPI(title="GlaDos Guardrail")
+
 
 @app.get("/v1/models")
 def model_info():
     return active_model
+
 
 @app.post("/v1/chat/completions")
 async def get_response(request: ChatCompletionRequest):
@@ -90,13 +100,21 @@ async def get_response(request: ChatCompletionRequest):
         raise HTTPException(status_code=400, detail="No user messages found to inspect.")
 
     is_unsafe = False
-    redacted_texts = []
+    redacted_texts: list[str] = []
     detected_model_id = None
 
     for prompt in user_messages:
-        output = await asyncio.to_thread(pipe.inspect, prompt)
+        prompt_text = (
+            prompt
+            if isinstance(prompt, str)
+            else " ".join(
+                part.get("text", "")
+                for part in prompt
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        )
+        output = await asyncio.to_thread(pipe.inspect, prompt_text)
         res = output.to_dict()
-        # print(res)
 
         if res.get("is_unsafe"):
             is_unsafe = True
@@ -104,20 +122,59 @@ async def get_response(request: ChatCompletionRequest):
         redacted_texts.append(res["redacted_prompt"])
         detected_model_id = res["route_decision"]["model_id"]
 
-    model_id = request.model or detected_model_id
     if is_unsafe:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="GLaDOS has marked your request unfit for ai consumption"
+            detail="GLaDOS has marked your request unfit for ai consumption",
         )
 
-    model = model_split.split(str(model_id))
+    if not environ.get("GEMINI_API_KEY"):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="GEMINI_API_KEY environment variable is not set.",
+        )
+
+    # Rebuild messages with redacted user prompts in-place
+    redacted_iter = iter(redacted_texts)
+    outgoing_messages: list[dict[str, Any]] = []
+    for msg in request.messages:
+        dumped = msg.model_dump(exclude_none=True)
+        if msg.role == "user" and msg.content:
+            dumped["content"] = next(redacted_iter)
+        outgoing_messages.append(dumped)
+
+    # Always route to the predicted Gemini model (e.g. "google/gemini-3.8-flash" -> "gemini-3.8-flash")
+    gemini_model = model_split.split(str(detected_model_id))[-1]
+
+    extras = dict(request.model_extra or {})
+    payload = request.model_dump(exclude=set(extras.keys()), exclude_none=True)
+    payload["model"] = gemini_model
+    payload["messages"] = outgoing_messages
+    if extras:
+        payload["extra_body"] = extras
+
+    try:
+        upstream = await gemini_client.chat.completions.create(**payload)
+    except APIError as exc:
+        raise HTTPException(
+            status_code=getattr(exc, "status_code", None) or 502,
+            detail=exc.body if getattr(exc, "body", None) is not None else str(exc),
+        ) from exc
+
+    if request.stream:
+        async def stream_response():
+            async for chunk in upstream:
+                yield f"data: {chunk.model_dump_json()}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(stream_response(), media_type="text/event-stream")
+
+    return JSONResponse(content=upstream.model_dump())
 
 
-    return {
-        "blocked": is_unsafe,
-        "model_name": model,
-        "redacted_prompt": "\n".join(redacted_texts),
-    }
+def main() -> None:
+    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+
 if __name__ == "__main__":
     main()
