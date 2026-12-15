@@ -70,6 +70,42 @@ def _resolve_config_path(config_path: str | Path | None) -> Path:
     return FALLBACK_MODELS_CONFIG
 
 
+def extract_enabled_models(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """
+    Collect enabled model entries from `groups` (or legacy top-level `models`).
+    When a group has `enabled: false`, every model inside that group is skipped
+    regardless of its individual `enabled` flag.
+    """
+    enabled: list[dict[str, Any]] = []
+    groups = cfg.get("groups")
+    if isinstance(groups, Mapping):
+        for group_name, group_cfg in groups.items():
+            if not isinstance(group_cfg, Mapping):
+                continue
+            if not bool(group_cfg.get("enabled", True)):
+                continue
+            for m in group_cfg.get("models") or []:
+                if bool(m.get("enabled", True)):
+                    enabled.append({**m, "group": str(group_name)})
+    elif isinstance(groups, list):
+        for idx, group_cfg in enumerate(groups):
+            if not isinstance(group_cfg, Mapping):
+                continue
+            if not bool(group_cfg.get("enabled", True)):
+                continue
+            group_name = str(group_cfg.get("name", f"group_{idx}"))
+            for m in group_cfg.get("models") or []:
+                if bool(m.get("enabled", True)):
+                    enabled.append({**m, "group": group_name})
+
+    # Backward-compatible support for ungrouped top-level `models` lists
+    for m in cfg.get("models") or []:
+        if bool(m.get("enabled", True)):
+            enabled.append({**m, "group": str(m.get("group", "default"))})
+
+    return enabled
+
+
 def _coerce_prompt_vector(
     prompt_vec: Mapping[str, float] | Sequence[float] | np.ndarray,
 ) -> np.ndarray:
@@ -112,13 +148,14 @@ class ModelRouter:
             [float(axis_w_cfg[axis]) for axis in AXIS_ORDER], dtype=np.float64
         )
 
-        enabled_models = [m for m in cfg.get("models", []) if m.get("enabled", True)]
+        enabled_models = extract_enabled_models(cfg)
         if not enabled_models:
             raise ValueError(f"No enabled models found in {self.config_path}")
 
         self.model_ids: list[str] = [str(m["id"]) for m in enabled_models]
         self.model_names: list[str] = [str(m["name"]) for m in enabled_models]
         self.model_tiers: list[str] = [str(m["tier"]) for m in enabled_models]
+        self.model_groups: list[str] = [str(m.get("group", "default")) for m in enabled_models]
         self.context_lengths: list[int] = [
             int(m.get("context_length", 0)) for m in enabled_models
         ]

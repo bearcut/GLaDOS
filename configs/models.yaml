@@ -1,5 +1,6 @@
 # GlaDos Model Registry (Proof of Concept)
-# Edit `enabled: false` to retire a model, or paste a new block at the bottom to add one.
+# Groups control activation independently of provider names: if a group has `enabled: false`,
+# every model inside that group stays disabled even if its own `enabled` flag is `true`.
 
 routing:
   lambda_cost: 0.022         # Calibrated Pareto knob against squared Head 2 deficit scale
@@ -14,220 +15,230 @@ routing:
     domain_knowledge: 0.8
     contextual_knowledge: 0.15
 
-# Active Pool: 4 Google Gemini models normalized from open benchmarks (all other models disabled).
-# Official Gemini Developer API Paid Tier pricing (USD per 1M tokens) is used for cost-tier spacing;
-# all 4 models also offer a Free Tier on Google AI Studio (standard slugs without `google/` prefix).
-models:
-  - id: "google/gemini-3.1-flash-lite"
-    name: "Gemini 3.1 Flash-Lite"
-    tier: "budget"
+groups:
+  # Active Gemini Developer API pool (IDs match Gemini OpenAI-compatible slugs verbatim, without google/)
+  gemini:
     enabled: true
-    context_length: 1048576
-    pricing:
-      input_per_1m: 0.25
-      output_per_1m: 1.50
-    capabilities:
-      # Arena Elo 1432 | AA Index ~6, GPQA 86.9% | IFBench 77.2% | LiveCodeBench 72.0%, SWE-V 62.8%, MMLU-Pro ~84.6% | MMMU-Pro 76.8%
-      creativity_scope: 0.45
-      reasoning: 0.04
-      constraint_ct: 0.42
-      domain_knowledge: 0.62
-      contextual_knowledge: 0.55
+    models:
+      - id: "gemini-3.1-flash-lite"
+        name: "Gemini 3.1 Flash-Lite"
+        tier: "budget"
+        enabled: true
+        context_length: 1048576
+        pricing:
+          input_per_1m: 0.25
+          output_per_1m: 1.50
+        capabilities:
+          # Arena Elo 1432 | AA Index ~6, GPQA 86.9% | IFBench 77.2% | LiveCodeBench 72.0%, SWE-V 62.8%, MMLU-Pro ~84.6% | MMMU-Pro 76.8%
+          creativity_scope: 0.45
+          reasoning: 0.04
+          constraint_ct: 0.42
+          domain_knowledge: 0.62
+          contextual_knowledge: 0.55
 
-  - id: "google/gemini-3.5-flash-lite"
-    name: "Gemini 3.5 Flash-Lite"
-    tier: "mid"
-    enabled: true
-    context_length: 1048576
-    pricing:
-      input_per_1m: 0.30
-      output_per_1m: 2.50
-    capabilities:
-      # Arena Elo 1455 | AA Index ~14, AIME 71.1%, TB 2.1 54.0% | IFEval 95.6% | LiveCodeBench 79.0%, SWE-V 75.0%, MMLU-Pro 85.8% | MMMU-Pro 83.6%
-      creativity_scope: 0.62
-      reasoning: 0.08
-      constraint_ct: 0.68
-      domain_knowledge: 0.78
-      contextual_knowledge: 0.68
-  - id: "qwen/qwen4-35b-a3b"
-    name: "Qwen4 35B A3B"
-    tier: "budget"
+      - id: "gemini-3.5-flash-lite"
+        name: "Gemini 3.5 Flash-Lite"
+        tier: "mid"
+        enabled: true
+        context_length: 1048576
+        pricing:
+          input_per_1m: 0.30
+          output_per_1m: 2.50
+        capabilities:
+          # Arena Elo 1455 | AA Index ~14, AIME 71.1%, TB 2.1 54.0% | IFEval 95.6% | LiveCodeBench 79.0%, SWE-V 75.0%, MMLU-Pro 85.8% | MMMU-Pro 83.6%
+          creativity_scope: 0.62
+          reasoning: 0.08
+          constraint_ct: 0.68
+          domain_knowledge: 0.78
+          contextual_knowledge: 0.68
+
+      - id: "gemini-3.8-flash"
+        name: "Gemini 3.8 Flash"
+        tier: "high"
+        enabled: true
+        context_length: 1048576
+        pricing:
+          input_per_1m: 0.75
+          output_per_1m: 3.75
+        capabilities:
+          # Arena Elo 1498 | AA Index 59, GPQA 94.9%, HLE-V 54.9% | TB 2.1 90.8% | LiveCodeBench 89.5%, DeepSWE 73.8%, MMLU-Pro 90.2% | MMMU-Pro 89.1%
+          creativity_scope: 0.85
+          reasoning: 0.22
+          constraint_ct: 0.80
+          domain_knowledge: 0.89
+          contextual_knowledge: 0.82
+
+      - id: "gemini-4-hydrogen"
+        name: "Gemini 4 Hydrogen"
+        tier: "frontier"
+        enabled: true
+        context_length: 1048576
+        pricing:
+          input_per_1m: 1.50
+          output_per_1m: 7.50
+        capabilities:
+          # Arena Elo 1502 | GPQA 96.8%, AIME 100%, HLE-D 58.8%, Agents' Last Exam 71.6% | AutomationBench 76.1%, OSWorld-2.1 77.6%, TB 4.1 57.0%
+          creativity_scope: 0.90
+          reasoning: 0.92
+          constraint_ct: 0.90
+          domain_knowledge: 0.94
+          contextual_knowledge: 0.88
+
+  # Disabled pool: turning `enabled: false` on a group disables all models inside it
+  disabled_models:
     enabled: false
-    context_length: 1050000
-    pricing:
-      input_per_1m: 0.04
-      output_per_1m: 0.30
-    capabilities:
-      creativity_scope: 0.15
-      reasoning: 0.10
-      constraint_ct: 0.15
-      domain_knowledge: 0.30
-      contextual_knowledge: 0.55
+    models:
+      - id: "qwen/qwen4-35b-a3b"
+        name: "Qwen4 35B A3B"
+        tier: "budget"
+        enabled: false
+        context_length: 1050000
+        pricing:
+          input_per_1m: 0.04
+          output_per_1m: 0.30
+        capabilities:
+          creativity_scope: 0.15
+          reasoning: 0.10
+          constraint_ct: 0.15
+          domain_knowledge: 0.30
+          contextual_knowledge: 0.55
 
-  - id: "deepseek/deepseek-v4.1-flash"
-    name: "DeepSeek V4.1 Flash"
-    tier: "budget"
-    enabled: false
-    context_length: 1050000
-    pricing:
-      input_per_1m: 0.051
-      output_per_1m: 0.57
-    capabilities:
-      creativity_scope: 0.24
-      reasoning: 0.03
-      constraint_ct: 0.38
-      domain_knowledge: 0.85
-      contextual_knowledge: 0.55
+      - id: "deepseek/deepseek-v4.1-flash"
+        name: "DeepSeek V4.1 Flash"
+        tier: "budget"
+        enabled: false
+        context_length: 1050000
+        pricing:
+          input_per_1m: 0.051
+          output_per_1m: 0.57
+        capabilities:
+          creativity_scope: 0.24
+          reasoning: 0.03
+          constraint_ct: 0.38
+          domain_knowledge: 0.85
+          contextual_knowledge: 0.55
 
-  - id: "minimax/minimax-m3.1-flash"
-    name: "MiniMax M3.1 Flash"
-    tier: "budget"
-    enabled: false
-    context_length: 1050000
-    pricing:
-      input_per_1m: 0.15
-      output_per_1m: 0.60
-    capabilities:
-      creativity_scope: 0.45
-      reasoning: 0.05
-      constraint_ct: 0.45
-      domain_knowledge: 0.55
-      contextual_knowledge: 0.55
+      - id: "minimax/minimax-m3.1-flash"
+        name: "MiniMax M3.1 Flash"
+        tier: "budget"
+        enabled: false
+        context_length: 1050000
+        pricing:
+          input_per_1m: 0.15
+          output_per_1m: 0.60
+        capabilities:
+          creativity_scope: 0.45
+          reasoning: 0.05
+          constraint_ct: 0.45
+          domain_knowledge: 0.55
+          contextual_knowledge: 0.55
 
-  - id: "google/gemini-3.8-flash"
-    name: "Gemini 3.8 Flash"
-    tier: "high"
-    enabled: true
-    context_length: 1048576
-    pricing:
-      input_per_1m: 0.75
-      output_per_1m: 3.75
-    capabilities:
-      # Arena Elo 1498 | AA Index 59, GPQA 94.9%, HLE-V 54.9% | TB 2.1 90.8% | LiveCodeBench 89.5%, DeepSWE 73.8%, MMLU-Pro 90.2% | MMMU-Pro 89.1%
-      creativity_scope: 0.85
-      reasoning: 0.22
-      constraint_ct: 0.80
-      domain_knowledge: 0.89
-      contextual_knowledge: 0.82
+      - id: "moonshotai/kimi-k3.1-pro"
+        name: "Kimi K3.1 Pro"
+        tier: "specialist"
+        enabled: false
+        context_length: 1050000
+        pricing:
+          input_per_1m: 0.25
+          output_per_1m: 8.80
+        capabilities:
+          creativity_scope: 0.96
+          reasoning: 0.20
+          constraint_ct: 0.60
+          domain_knowledge: 0.70
+          contextual_knowledge: 0.75
 
-  - id: "google/gemini-4-hydrogen"
-    name: "Gemini 4 Hydrogen"
-    tier: "frontier"
-    enabled: true
-    context_length: 1048576
-    pricing:
-      input_per_1m: 1.50
-      output_per_1m: 7.50
-    capabilities:
-      # Arena Elo 1502 | GPQA 96.8%, AIME 100%, HLE-D 58.8%, Agents' Last Exam 71.6% | AutomationBench 76.1%, OSWorld-2.1 77.6%, TB 4.1 57.0%
-      creativity_scope: 0.90
-      reasoning: 0.92
-      constraint_ct: 0.90
-      domain_knowledge: 0.94
-      contextual_knowledge: 0.88
+      - id: "anthropic/claude-sonnet-5.5"
+        name: "Claude Sonnet 5.5"
+        tier: "high"
+        enabled: false
+        context_length: 1000000
+        pricing:
+          input_per_1m: 2.00
+          output_per_1m: 10.00
+        capabilities:
+          creativity_scope: 0.85
+          reasoning: 0.075
+          constraint_ct: 0.80
+          domain_knowledge: 0.76
+          contextual_knowledge: 0.85
 
-  - id: "moonshotai/kimi-k3.1-pro"
-    name: "Kimi K3.1 Pro"
-    tier: "specialist"
-    enabled: false
-    context_length: 1050000
-    pricing:
-      input_per_1m: 0.25
-      output_per_1m: 8.80
-    capabilities:
-      creativity_scope: 0.96
-      reasoning: 0.20
-      constraint_ct: 0.60
-      domain_knowledge: 0.70
-      contextual_knowledge: 0.75
+      - id: "google/gemini-4-argon"
+        name: "Gemini 4 Argon"
+        tier: "specialist"
+        enabled: false
+        context_length: 1050000
+        pricing:
+          input_per_1m: 2.00
+          output_per_1m: 10.00
+        capabilities:
+          creativity_scope: 0.40
+          reasoning: 0.96
+          constraint_ct: 0.68
+          domain_knowledge: 0.88
+          contextual_knowledge: 0.82
 
-  - id: "anthropic/claude-sonnet-5.5"
-    name: "Claude Sonnet 5.5"
-    tier: "high"
-    enabled: false
-    context_length: 1000000
-    pricing:
-      input_per_1m: 2.00
-      output_per_1m: 10.00
-    capabilities:
-      creativity_scope: 0.85
-      reasoning: 0.075
-      constraint_ct: 0.80
-      domain_knowledge: 0.76
-      contextual_knowledge: 0.85
+      - id: "google/gemini-4-neon"
+        name: "Gemini 4 Neon"
+        tier: "frontier"
+        enabled: false
+        context_length: 1050000
+        pricing:
+          input_per_1m: 3.00
+          output_per_1m: 15.00
+        capabilities:
+          creativity_scope: 0.90
+          reasoning: 0.92
+          constraint_ct: 0.90
+          domain_knowledge: 0.94
+          contextual_knowledge: 0.92
 
-  - id: "google/gemini-4-argon"
-    name: "Gemini 4 Argon"
-    tier: "specialist"
-    enabled: false
-    context_length: 1050000
-    pricing:
-      input_per_1m: 2.00
-      output_per_1m: 10.00
-    capabilities:
-      creativity_scope: 0.40
-      reasoning: 0.96
-      constraint_ct: 0.68
-      domain_knowledge: 0.88
-      contextual_knowledge: 0.82
+      - id: "openai/gpt-6.2-astra"
+        name: "GPT-6.2 Astra"
+        tier: "ultra_frontier"
+        enabled: false
+        context_length: 1050000
+        pricing:
+          input_per_1m: 8.00
+          output_per_1m: 40.00
+        capabilities:
+          creativity_scope: 0.95
+          reasoning: 0.98
+          constraint_ct: 0.96
+          domain_knowledge: 0.98
+          contextual_knowledge: 0.95
 
-  - id: "google/gemini-4-neon"
-    name: "Gemini 4 Neon"
-    tier: "frontier"
-    enabled: false
-    context_length: 1050000
-    pricing:
-      input_per_1m: 3.00
-      output_per_1m: 15.00
-    capabilities:
-      creativity_scope: 0.90
-      reasoning: 0.92
-      constraint_ct: 0.90
-      domain_knowledge: 0.94
-      contextual_knowledge: 0.92
+      - id: "anthropic/claude-fable-5.2"
+        name: "Claude Fable 5.2"
+        tier: "ultra_frontier"
+        enabled: false
+        context_length: 1000000
+        pricing:
+          input_per_1m: 8.00
+          output_per_1m: 40.00
+        capabilities:
+          creativity_scope: 0.98
+          reasoning: 0.94
+          constraint_ct: 0.98
+          domain_knowledge: 0.88
+          contextual_knowledge: 0.98
 
-  - id: "openai/gpt-6.2-astra"
-    name: "GPT-6.2 Astra"
-    tier: "ultra_frontier"
-    enabled: false
-    context_length: 1050000
-    pricing:
-      input_per_1m: 8.00
-      output_per_1m: 40.00
-    capabilities:
-      creativity_scope: 0.95
-      reasoning: 0.98
-      constraint_ct: 0.96
-      domain_knowledge: 0.98
-      contextual_knowledge: 0.95
-
-  - id: "anthropic/claude-fable-5.2"
-    name: "Claude Fable 5.2"
-    tier: "ultra_frontier"
-    enabled: false
-    context_length: 1000000
-    pricing:
-      input_per_1m: 8.00
-      output_per_1m: 40.00
-    capabilities:
-      creativity_scope: 0.98
-      reasoning: 0.94
-      constraint_ct: 0.98
-      domain_knowledge: 0.88
-      contextual_knowledge: 0.98
-
-# --- TEMPLATE FOR ADDING A NEW MODEL ---
-#  - id: "provider/model-slug"
-#    name: "Display Name"
-#    tier: "budget | mid | specialist | high | frontier | ultra_frontier"
-#    enabled: true
-#    context_length: 128000
-#    pricing:
-#      input_per_1m: 0.00
-#      output_per_1m: 0.00
-#    capabilities:
-#      creativity_scope: 0.50
-#      reasoning: 0.50
-#      constraint_ct: 0.50
-#      domain_knowledge: 0.50
-#      contextual_knowledge: 0.50
+# --- TEMPLATE FOR ADDING A NEW GROUP / MODEL ---
+# groups:
+#   my_custom_group:
+#     enabled: true
+#     models:
+#       - id: "qwen/something"        # Sent verbatim to upstream (no prefix stripping)
+#         name: "Display Name"
+#         tier: "budget | mid | specialist | high | frontier | ultra_frontier"
+#         enabled: true
+#         context_length: 128000
+#         pricing:
+#           input_per_1m: 0.00
+#           output_per_1m: 0.00
+#         capabilities:
+#           creativity_scope: 0.50
+#           reasoning: 0.50
+#           constraint_ct: 0.50
+#           domain_knowledge: 0.50
+#           contextual_knowledge: 0.50

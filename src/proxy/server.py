@@ -5,7 +5,6 @@ import json
 import logging
 from os import environ
 from pathlib import Path
-import re
 import sys
 from typing import Annotated, Any, Literal
 
@@ -24,6 +23,7 @@ from inference import GlaDosPipeline  # noqa: E402
 from models.mmbert import MMBertBackbone  # noqa: E402
 from preprocessor.normalizer import PreTokenizerNormalizer  # noqa: E402
 from proxy.ring_buffer import OutputRingBuffer  # noqa: E402
+from router import extract_enabled_models  # noqa: E402
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -43,16 +43,11 @@ gemini_client = AsyncOpenAI(
 logger = logging.getLogger("uvicorn.error")
 RETRYABLE_UPSTREAM_STATUSES = {429, 500, 502, 503, 504}
 
-# Active models
-active_model = {}
-for items in raw_models["models"]:
-    if items["enabled"] is True:
-        active_model.update({items["name"]: items["id"]})
+# Active models (respects group enable/disable flags in configs/models.yaml)
+enabled_model_entries = extract_enabled_models(raw_models)
+active_model = {item["name"]: item["id"] for item in enabled_model_entries}
 
 models = StrEnum("models", active_model)
-
-# Regex
-model_split = re.compile(r"/")
 
 # Start model pipeline from checkpoints
 pipe = GlaDosPipeline()
@@ -101,22 +96,18 @@ def _build_openai_models() -> list[dict[str, Any]]:
             "created": created_ts,
             "owned_by": "glados",
             "context_length": max(
-                (int(m.get("context_length", 1048576)) for m in raw_models["models"] if m.get("enabled") is True),
+                (int(m.get("context_length", 1048576)) for m in enabled_model_entries),
                 default=1048576,
             ),
         }
     ]
-    for item in raw_models["models"]:
-        if item.get("enabled") is not True:
-            continue
-        raw_id = str(item["id"])
-        owner, slug = raw_id.split("/", 1) if "/" in raw_id else ("google", raw_id)
+    for item in enabled_model_entries:
         entries.append(
             {
-                "id": slug,
+                "id": str(item["id"]),
                 "object": "model",
                 "created": created_ts,
-                "owned_by": owner,
+                "owned_by": str(item.get("group", "custom")),
                 "context_length": int(item.get("context_length", 1048576)),
             }
         )
@@ -131,9 +122,8 @@ def model_info():
 
 @app.get("/v1/models/{model_id:path}")
 def get_model(model_id: str):
-    lookup = model_split.split(model_id)[-1]
     for entry in _build_openai_models():
-        if entry["id"] in (model_id, lookup):
+        if entry["id"] == model_id:
             return entry
     raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
 
@@ -199,15 +189,15 @@ async def get_response(request: ChatCompletionRequest):
         outgoing_messages.append(dumped)
 
     # Ordered model candidates: primary predicted model followed by ranked fallbacks on 503/429
+    # Model IDs are forwarded verbatim (no splitting on `/`) so custom tags like `qwen/something` work cleanly.
     candidate_models: list[tuple[str, str]] = [
-        (model_split.split(str(detected_model_id))[-1], str(decision_tier))
+        (str(detected_model_id), str(decision_tier))
     ]
     for cand in ranked_candidates:
-        cand_id = cand["model_id"] if isinstance(cand, dict) else cand.model_id
+        cand_id = str(cand["model_id"] if isinstance(cand, dict) else cand.model_id)
         cand_tier = cand["tier"] if isinstance(cand, dict) else cand.tier
-        slug = model_split.split(str(cand_id))[-1]
-        if all(existing_slug != slug for existing_slug, _ in candidate_models):
-            candidate_models.append((slug, str(cand_tier)))
+        if all(existing_id != cand_id for existing_id, _ in candidate_models):
+            candidate_models.append((cand_id, str(cand_tier)))
 
     extras = dict(request.model_extra or {})
     base_payload = request.model_dump(exclude=set(extras.keys()), exclude_none=True)
