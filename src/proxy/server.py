@@ -2,6 +2,7 @@ import asyncio
 from enum import StrEnum
 import inspect
 import json
+import logging
 from os import environ
 from pathlib import Path
 import re
@@ -32,11 +33,15 @@ FALLBACK_MODELS_CONFIG = PROJECT_ROOT / "configs" / "model.yaml"
 with open(DEFAULT_MODELS_CONFIG, "r", encoding="utf-8") as file:
     raw_models = yaml.safe_load(file)
 
-# Gemini OpenAI-compatible client
+# Gemini OpenAI-compatible client (fast failover; proxy handles ranked fallback across enabled models)
 gemini_client = AsyncOpenAI(
     api_key=environ.get("GEMINI_API_KEY") or "unconfigured",
     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+    max_retries=1,
+    timeout=60.0,
 )
+logger = logging.getLogger("uvicorn.error")
+RETRYABLE_UPSTREAM_STATUSES = {429, 500, 502, 503, 504}
 
 # Active models
 active_model = {}
@@ -76,7 +81,7 @@ class ChatCompletionRequest(BaseModel):
     model: str | None = None
     messages: list[message] = []
     stream: bool = False
-    temperature: Annotated[float, Field(ge=0), Field(le=2)] = 1.0
+    temperature: Annotated[float, Field(ge=0), Field(le=2)] | None = None
     max_tokens: int | None = None
     stream_options: dict[str, Any] | None = None
     tools: list[tool] | None = None
@@ -144,30 +149,30 @@ async def get_response(request: ChatCompletionRequest):
     if not user_messages:
         raise HTTPException(status_code=400, detail="No user messages found to inspect.")
 
-    is_unsafe = False
-    redacted_texts: list[str] = []
-    detected_model_id = None
-    decision_tier = "unknown"
-
-    for prompt in user_messages:
-        prompt_text = (
-            prompt
-            if isinstance(prompt, str)
-            else " ".join(
-                part.get("text", "")
-                for part in prompt
-                if isinstance(part, dict) and part.get("type") == "text"
-            )
+    prompt_texts = [
+        prompt
+        if isinstance(prompt, str)
+        else " ".join(
+            part.get("text", "")
+            for part in prompt
+            if isinstance(part, dict) and part.get("type") == "text"
         )
-        output = await asyncio.to_thread(pipe.inspect, prompt_text)
-        res = output.to_dict()
+        for prompt in user_messages
+    ]
+    if hasattr(pipe, "inspect_batch"):
+        outputs = await asyncio.to_thread(pipe.inspect_batch, prompt_texts)
+    else:
+        outputs = [await asyncio.to_thread(pipe.inspect, p) for p in prompt_texts]
 
-        if res.get("is_unsafe"):
-            is_unsafe = True
-
-        redacted_texts.append(res["redacted_prompt"])
-        detected_model_id = res["route_decision"]["model_id"]
-        decision_tier = res["route_decision"]["tier"]
+    results = [o.to_dict() for o in outputs]
+    is_unsafe = any(r.get("is_unsafe") for r in results)
+    redacted_texts = [r["redacted_prompt"] for r in results]
+    active_res = results[-1]
+    detected_model_id = active_res["route_decision"]["model_id"]
+    decision_tier = active_res["route_decision"]["tier"]
+    ranked_candidates = active_res["route_decision"].get("ranked") or ()
+    if not ranked_candidates and hasattr(pipe, "model_router") and "complexity_vector" in active_res:
+        ranked_candidates = pipe.model_router.route(active_res["complexity_vector"]).ranked
 
     if is_unsafe:
         raise HTTPException(
@@ -193,27 +198,62 @@ async def get_response(request: ChatCompletionRequest):
             dumped["content"] = next(redacted_iter)
         outgoing_messages.append(dumped)
 
-    # Always route to the predicted Gemini model (e.g. "google/gemini-3.8-flash" -> "gemini-3.8-flash")
-    gemini_model = model_split.split(str(detected_model_id))[-1]
+    # Ordered model candidates: primary predicted model followed by ranked fallbacks on 503/429
+    candidate_models: list[tuple[str, str]] = [
+        (model_split.split(str(detected_model_id))[-1], str(decision_tier))
+    ]
+    for cand in ranked_candidates:
+        cand_id = cand["model_id"] if isinstance(cand, dict) else cand.model_id
+        cand_tier = cand["tier"] if isinstance(cand, dict) else cand.tier
+        slug = model_split.split(str(cand_id))[-1]
+        if all(existing_slug != slug for existing_slug, _ in candidate_models):
+            candidate_models.append((slug, str(cand_tier)))
 
     extras = dict(request.model_extra or {})
-    payload = request.model_dump(exclude=set(extras.keys()), exclude_none=True)
-    payload["model"] = gemini_model
-    payload["messages"] = outgoing_messages
+    base_payload = request.model_dump(exclude=set(extras.keys()), exclude_none=True)
+    base_payload["messages"] = outgoing_messages
     if extras:
-        payload["extra_body"] = extras
+        base_payload["extra_body"] = extras
 
-    try:
-        upstream = await gemini_client.chat.completions.create(**payload)
-    except APIError as exc:
-        raise HTTPException(
-            status_code=getattr(exc, "status_code", None) or 502,
-            detail=exc.body if getattr(exc, "body", None) is not None else str(exc),
-        ) from exc
+    upstream = None
+    gemini_model = candidate_models[0][0]
+    used_tier = candidate_models[0][1]
+    last_exc: APIError | None = None
+
+    for idx, (cand_model, cand_tier) in enumerate(candidate_models):
+        payload = {**base_payload, "model": cand_model}
+        logger.info(
+            "[GLaDOS] route=%s tier=%s stream=%s attempt=%d/%d",
+            cand_model,
+            cand_tier,
+            request.stream,
+            idx + 1,
+            len(candidate_models),
+        )
+        try:
+            upstream = await gemini_client.chat.completions.create(**payload)
+            gemini_model = cand_model
+            used_tier = cand_tier
+            break
+        except APIError as exc:
+            last_exc = exc
+            err_code = getattr(exc, "status_code", None) or 502
+            err_body = exc.body if getattr(exc, "body", None) is not None else str(exc)
+            logger.warning(
+                "[GLaDOS] upstream error on model=%s status=%s body=%s",
+                cand_model,
+                err_code,
+                err_body,
+            )
+            if err_code not in RETRYABLE_UPSTREAM_STATUSES or idx == len(candidate_models) - 1:
+                raise HTTPException(status_code=err_code, detail=err_body) from exc
+
+    if upstream is None:
+        raise HTTPException(status_code=502, detail=str(last_exc or "No upstream response"))
 
     glados_headers = {
         "X-GLaDOS-Model": gemini_model,
-        "X-GLaDOS-Tier": str(decision_tier),
+        "X-GLaDOS-Tier": used_tier,
     }
 
     if request.stream:
