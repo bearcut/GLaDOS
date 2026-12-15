@@ -1,5 +1,7 @@
 import asyncio
 from enum import StrEnum
+import inspect
+import json
 from os import environ
 from pathlib import Path
 import re
@@ -32,7 +34,7 @@ with open(DEFAULT_MODELS_CONFIG, "r", encoding="utf-8") as file:
 
 # Gemini OpenAI-compatible client
 gemini_client = AsyncOpenAI(
-    api_key=environ.get("GEMINI_API_KEY", ""),
+    api_key=environ.get("GEMINI_API_KEY") or "unconfigured",
     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
 )
 
@@ -76,6 +78,7 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = False
     temperature: Annotated[float, Field(ge=0), Field(le=2)] = 1.0
     max_tokens: int | None = None
+    stream_options: dict[str, Any] | None = None
     tools: list[tool] | None = None
     tool_choice: Any | None = None
     reasoning_effort: str | None = None
@@ -90,6 +93,7 @@ def model_info():
 
 
 @app.post("/v1/chat/completions")
+@app.post("/chat/completions")
 async def get_response(request: ChatCompletionRequest):
     user_messages = [
         msg.content for msg in request.messages
@@ -102,6 +106,7 @@ async def get_response(request: ChatCompletionRequest):
     is_unsafe = False
     redacted_texts: list[str] = []
     detected_model_id = None
+    decision_tier = "unknown"
 
     for prompt in user_messages:
         prompt_text = (
@@ -121,6 +126,7 @@ async def get_response(request: ChatCompletionRequest):
 
         redacted_texts.append(res["redacted_prompt"])
         detected_model_id = res["route_decision"]["model_id"]
+        decision_tier = res["route_decision"]["tier"]
 
     if is_unsafe:
         raise HTTPException(
@@ -128,11 +134,14 @@ async def get_response(request: ChatCompletionRequest):
             detail="GLaDOS has marked your request unfit for ai consumption",
         )
 
-    if not environ.get("GEMINI_API_KEY"):
+    api_key = environ.get("GEMINI_API_KEY")
+    if not api_key:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="GEMINI_API_KEY environment variable is not set.",
         )
+    if gemini_client.api_key != api_key:
+        gemini_client.api_key = api_key
 
     # Rebuild messages with redacted user prompts in-place
     redacted_iter = iter(redacted_texts)
@@ -161,15 +170,46 @@ async def get_response(request: ChatCompletionRequest):
             detail=exc.body if getattr(exc, "body", None) is not None else str(exc),
         ) from exc
 
+    glados_headers = {
+        "X-GLaDOS-Model": gemini_model,
+        "X-GLaDOS-Tier": str(decision_tier),
+    }
+
     if request.stream:
         async def stream_response():
-            async for chunk in upstream:
-                yield f"data: {chunk.model_dump_json()}\n\n"
-            yield "data: [DONE]\n\n"
+            try:
+                async for chunk in upstream:
+                    yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+                yield "data: [DONE]\n\n"
+            except APIError as exc:
+                err_payload = {
+                    "error": {
+                        "message": str(exc),
+                        "type": "upstream_error",
+                        "code": getattr(exc, "status_code", None) or 502,
+                    }
+                }
+                yield f"data: {json.dumps(err_payload)}\n\n"
+                yield "data: [DONE]\n\n"
+            finally:
+                close_fn = getattr(upstream, "close", None)
+                if close_fn is not None:
+                    closed = close_fn()
+                    if inspect.isawaitable(closed):
+                        await closed
 
-        return StreamingResponse(stream_response(), media_type="text/event-stream")
+        return StreamingResponse(
+            stream_response(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+                **glados_headers,
+            },
+        )
 
-    return JSONResponse(content=upstream.model_dump())
+    return JSONResponse(content=upstream.model_dump(), headers=glados_headers)
 
 
 def main() -> None:

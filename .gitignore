@@ -25,3 +25,4 @@ instructions.md
 
 #api keys
 .env
+/tests/*
