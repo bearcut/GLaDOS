@@ -37,6 +37,181 @@ SECURITY_LABELS = ("Benign", "Unsafe")
 
 
 @dataclass
+class _TokenWindow:
+    prompt_idx: int
+    body_start: int
+    body_end: int
+    prefix_len: int
+    body_len: int
+    input_ids: list[int]
+    offsets: list[tuple[int, int]]
+
+
+def _resolve_window_step(
+    max_context: int,
+    num_special: int,
+    stride: int | None,
+    overlap: int | None,
+) -> tuple[int, int]:
+    """Compute effective body window capacity and token advance step cleanly."""
+    window_cap = int(max_context) - int(num_special)
+    if window_cap < 1:
+        raise ValueError(
+            f"max_context ({max_context}) must exceed special token count ({num_special})"
+        )
+
+    eff_overlap = 0
+    if overlap is not None:
+        if int(overlap) < 0:
+            raise ValueError(f"overlap must be >= 0, got {overlap}")
+        eff_overlap = min(int(overlap), window_cap - 1) if window_cap > 1 else 0
+
+    if stride is not None and int(stride) < 1:
+        raise ValueError(f"stride must be >= 1, got {stride}")
+
+    if overlap is not None and stride is not None:
+        # Never exceed window_cap - eff_overlap so consecutive windows always cover >= eff_overlap tokens.
+        step = max(1, min(int(stride), window_cap - eff_overlap))
+    elif overlap is not None:
+        step = max(1, window_cap - eff_overlap)
+    elif stride is not None:
+        step = max(1, min(int(stride), window_cap))
+    else:
+        step = window_cap
+    return window_cap, step
+
+
+def _special_token_affixes(tokenizer: Any) -> tuple[list[int], list[int]]:
+    """Return prefix and suffix special token IDs wrapped around a single sequence."""
+    if hasattr(tokenizer, "build_inputs_with_special_tokens"):
+        all_special = getattr(tokenizer, "all_special_ids", None) or [0]
+        sentinel = max(all_special) + 1
+        wrapped = tokenizer.build_inputs_with_special_tokens([sentinel])
+        idx = wrapped.index(sentinel)
+        return [int(t) for t in wrapped[:idx]], [int(t) for t in wrapped[idx + 1 :]]
+
+    probe_raw = [int(t) for t in tokenizer("a", add_special_tokens=False)["input_ids"]]
+    probe_spec = [int(t) for t in tokenizer("a", add_special_tokens=True)["input_ids"]]
+    if probe_raw and len(probe_spec) >= len(probe_raw):
+        for idx in range(len(probe_spec) - len(probe_raw) + 1):
+            if probe_spec[idx : idx + len(probe_raw)] == probe_raw:
+                return probe_spec[:idx], probe_spec[idx + len(probe_raw) :]
+
+    cls_id = getattr(tokenizer, "cls_token_id", None)
+    sep_id = getattr(tokenizer, "sep_token_id", None)
+    return (
+        [int(cls_id)] if cls_id is not None else [],
+        [int(sep_id)] if sep_id is not None else [],
+    )
+
+
+def _build_token_windows(
+    tokenizer: Any,
+    prompt_idx: int,
+    text: str,
+    max_context: int,
+    stride: int | None,
+    overlap: int | None,
+) -> tuple[list[tuple[int, int]], list[_TokenWindow]]:
+    """Split a normalized prompt into overlapping token-ID windows bounded by `max_context`."""
+    enc = tokenizer(
+        text,
+        add_special_tokens=False,
+        truncation=False,
+        return_offsets_mapping=True,
+    )
+    body_ids: list[int] = [int(t) for t in enc["input_ids"]]
+    body_offsets: list[tuple[int, int]] = [
+        (int(s), int(e)) for s, e in enc["offset_mapping"]
+    ]
+    prefix_ids, suffix_ids = _special_token_affixes(tokenizer)
+    role_prefix_ids: list[int] = []
+    if text.startswith("[USER] "):
+        try:
+            role_prefix_ids = [
+                int(t) for t in tokenizer("[USER] ", add_special_tokens=False)["input_ids"]
+            ]
+        except Exception:
+            role_prefix_ids = []
+
+    prefix_len = len(prefix_ids)
+    suffix_len = len(suffix_ids)
+    window_cap, step = _resolve_window_step(
+        max_context, prefix_len + suffix_len, stride, overlap
+    )
+
+    if not body_ids:
+        wrapped_ids = prefix_ids + suffix_ids
+        wrapped_offsets = [(0, 0)] * len(wrapped_ids)
+        return [], [
+            _TokenWindow(
+                prompt_idx=prompt_idx,
+                body_start=0,
+                body_end=0,
+                prefix_len=prefix_len,
+                body_len=0,
+                input_ids=wrapped_ids,
+                offsets=wrapped_offsets,
+            )
+        ]
+
+    windows: list[_TokenWindow] = []
+    start = 0
+    total_len = len(body_ids)
+    while start < total_len:
+        win_prefix = prefix_ids if start == 0 else (prefix_ids + role_prefix_ids)
+        win_prefix_len = len(win_prefix)
+        win_body_cap = max(1, int(max_context) - win_prefix_len - suffix_len)
+        end = min(total_len, start + win_body_cap)
+        chunk_ids = body_ids[start:end]
+        chunk_offsets = body_offsets[start:end]
+        wrapped_ids = win_prefix + chunk_ids + suffix_ids
+        wrapped_offsets = (
+            ([(0, 0)] * win_prefix_len) + chunk_offsets + ([(0, 0)] * suffix_len)
+        )
+        windows.append(
+            _TokenWindow(
+                prompt_idx=prompt_idx,
+                body_start=start,
+                body_end=end,
+                prefix_len=win_prefix_len,
+                body_len=len(chunk_ids),
+                input_ids=wrapped_ids,
+                offsets=wrapped_offsets,
+            )
+        )
+        if end >= total_len:
+            break
+        start += min(step, win_body_cap)
+    return body_offsets, windows
+
+
+def _merge_window_pii_tokens(
+    num_body_tokens: int,
+    window_outputs: list[tuple[_TokenWindow, list[int], list[list[float]]]],
+) -> tuple[list[int], list[list[float]]]:
+    """Select each token's class ID & probability vector from the window with widest interior context."""
+    if num_body_tokens == 0:
+        return [], []
+
+    best_margin = [-1] * num_body_tokens
+    merged_ids = [0] * num_body_tokens
+    merged_probs: list[list[float]] = [[] for _ in range(num_body_tokens)]
+
+    for win, w_pred_ids, w_probs in window_outputs:
+        body_probs = w_probs[win.prefix_len : win.prefix_len + win.body_len]
+        body_preds = w_pred_ids[win.prefix_len : win.prefix_len + win.body_len]
+        for local_i, (pid, pvec) in enumerate(zip(body_preds, body_probs)):
+            global_i = win.body_start + local_i
+            margin = min(local_i, win.body_len - 1 - local_i)
+            if margin > best_margin[global_i]:
+                best_margin[global_i] = margin
+                merged_ids[global_i] = int(pid)
+                merged_probs[global_i] = pvec
+    return merged_ids, merged_probs
+
+
+@dataclass
 class InferenceResult:
     prompt: str
     normalized_text: str
@@ -53,6 +228,7 @@ class InferenceResult:
     rejected_pii_entities: list[dict[str, Any]]
     raw_pii_entities: list[dict[str, Any]]
     timings_ms: dict[str, float]
+    num_windows: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -93,6 +269,11 @@ class GlaDosPipeline:
         device: str | torch.device | None = None,
         strict_gov_id: bool | None = None,
         validate_pii: bool | None = None,
+        truncate: bool | None = None,
+        max_context: int | None = None,
+        stride: int | None = None,
+        overlap: int | None = None,
+        window_batch_size: int | None = None,
         warmup: bool = True,
     ):
         self.config_path = (
@@ -102,6 +283,39 @@ class GlaDosPipeline:
         )
         self.full_cfg = load_config(self.config_path)
         self.model_cfg = self.full_cfg["model"]
+        self.inference_cfg = self.full_cfg.get("inference", {})
+        self.truncate: bool = (
+            bool(self.inference_cfg.get("truncate", False))
+            if truncate is None
+            else bool(truncate)
+        )
+        self.max_context: int = int(
+            self.inference_cfg.get(
+                "max_context", self.model_cfg.get("max_length", 512)
+            )
+            if max_context is None
+            else max_context
+        )
+        cfg_stride = self.inference_cfg.get("stride", 384)
+        self.stride: int | None = (
+            (int(cfg_stride) if cfg_stride is not None else None)
+            if stride is None
+            else int(stride)
+        )
+        cfg_overlap = self.inference_cfg.get("overlap", 128)
+        self.overlap: int | None = (
+            (int(cfg_overlap) if cfg_overlap is not None else None)
+            if overlap is None
+            else int(overlap)
+        )
+        self.window_batch_size: int = max(
+            1,
+            int(
+                self.inference_cfg.get("window_batch_size", 32)
+                if window_batch_size is None
+                else window_batch_size
+            ),
+        )
         self.amp_dtype = resolve_dtype(self.model_cfg["dtype"]) or torch.bfloat16
         self.device = (
             torch.device(device)
@@ -275,6 +489,49 @@ class GlaDosPipeline:
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
 
+    def _forward_windows(
+        self,
+        window_input_ids: list[list[int]],
+        window_batch_size: int,
+    ) -> tuple[list[list[float]], list[list[float]], list[list[int]], list[list[list[float]]]]:
+        """Pad and forward variable-length token windows in micro-batches."""
+        pad_id = (
+            0
+            if self.tokenizer.pad_token_id is None
+            else int(self.tokenizer.pad_token_id)
+        )
+        sec_probs_all: list[list[float]] = []
+        route_scores_all: list[list[float]] = []
+        pii_pred_ids_all: list[list[int]] = []
+        pii_probs_all: list[list[list[float]]] = []
+
+        for start in range(0, len(window_input_ids), window_batch_size):
+            batch_seqs = window_input_ids[start : start + window_batch_size]
+            max_len = max(len(s) for s in batch_seqs)
+            padded_ids: list[list[int]] = []
+            attn_masks: list[list[int]] = []
+            for seq in batch_seqs:
+                pad_len = max_len - len(seq)
+                padded_ids.append(seq + [pad_id] * pad_len)
+                attn_masks.append([1] * len(seq) + [0] * pad_len)
+
+            ids_tensor = torch.tensor(padded_ids, dtype=torch.long, device=self.device)
+            mask_tensor = torch.tensor(attn_masks, dtype=torch.long, device=self.device)
+            with torch.amp.autocast(
+                device_type=self.device.type,
+                dtype=self.amp_dtype,
+                enabled=self.amp_enabled,
+            ):
+                sec_logits, route_logits, pii_logits = self._forward_heads(
+                    ids_tensor, mask_tensor
+                )
+            sec_probs_all.extend(torch.softmax(sec_logits.float(), dim=-1).cpu().tolist())
+            route_scores_all.extend(torch.sigmoid(route_logits.float()).cpu().tolist())
+            pii_probs_all.extend(torch.softmax(pii_logits.float(), dim=-1).cpu().tolist())
+            pii_pred_ids_all.extend(pii_logits.argmax(dim=-1).cpu().tolist())
+
+        return sec_probs_all, route_scores_all, pii_pred_ids_all, pii_probs_all
+
     @torch.inference_mode()
     def inspect_batch(
         self,
@@ -283,6 +540,11 @@ class GlaDosPipeline:
         security_threshold: float | None = None,
         validate_pii: bool | None = None,
         strict_gov_id: bool | None = None,
+        truncate: bool | None = None,
+        max_context: int | None = None,
+        stride: int | None = None,
+        overlap: int | None = None,
+        window_batch_size: int | None = None,
     ) -> list[InferenceResult]:
         """Run normalized shared-backbone inference, routing, and validated PII redaction for a batch."""
         if not prompts:
@@ -293,6 +555,17 @@ class GlaDosPipeline:
             if security_threshold is None
             else float(security_threshold)
         )
+        active_truncate = self.truncate if truncate is None else bool(truncate)
+        active_max_ctx = self.max_context if max_context is None else int(max_context)
+        active_stride = self.stride if stride is None else int(stride)
+        active_overlap = self.overlap if overlap is None else int(overlap)
+        active_win_bs = max(
+            1,
+            self.window_batch_size
+            if window_batch_size is None
+            else int(window_batch_size),
+        )
+
         prev_enabled = self.validator.enabled
         prev_strict = self.validator.strict_gov_id
         if validate_pii is not None:
@@ -308,75 +581,145 @@ class GlaDosPipeline:
             ]
             t1 = time.perf_counter()
 
-            encoded = self.tokenizer(
-                normalized_list,
-                padding=True,
-                truncation=True,
-                max_length=int(self.model_cfg.get("max_length", 512)),
-                return_offsets_mapping=True,
-                return_tensors="pt",
-            )
-            offset_mappings = encoded.pop("offset_mapping").tolist()
-            encoded = encoded.to(self.device)
-            t2 = time.perf_counter()
-
-            if self.device.type == "cuda":
-                torch.cuda.synchronize(self.device)
-            t3 = time.perf_counter()
-            with torch.amp.autocast(
-                device_type=self.device.type,
-                dtype=self.amp_dtype,
-                enabled=self.amp_enabled,
-            ):
-                sec_logits, route_logits, pii_logits = self._forward_heads(
-                    encoded["input_ids"], encoded["attention_mask"]
-                )
-            if self.device.type == "cuda":
-                torch.cuda.synchronize(self.device)
-            t4 = time.perf_counter()
-
-            sec_probs = torch.softmax(sec_logits.float(), dim=-1).cpu().tolist()
-            route_scores = torch.sigmoid(route_logits.float()).cpu().tolist()
-            decisions = self.model_router.route_batch(
-                route_scores, lambda_cost=lambda_cost
-            )
-            t5 = time.perf_counter()
-
-            pii_probs = torch.softmax(pii_logits.float(), dim=-1).cpu().tolist()
-            pii_pred_ids = pii_logits.argmax(dim=-1).cpu().tolist()
-            attn_masks = encoded["attention_mask"].cpu().tolist()
             id2label = getattr(self.pii_head, "id2label", PII_IO_ID2LABEL)
 
-            results: list[InferenceResult] = []
-            norm_ms = (t1 - t0) * 1000
-            tok_ms = (t2 - t1) * 1000
-            fwd_ms = (t4 - t3) * 1000
-            route_ms = (t5 - t4) * 1000
+            if active_truncate:
+                encoded = self.tokenizer(
+                    normalized_list,
+                    padding=True,
+                    truncation=True,
+                    max_length=active_max_ctx,
+                    return_offsets_mapping=True,
+                    return_tensors="pt",
+                )
+                offset_mappings = encoded.pop("offset_mapping").tolist()
+                encoded = encoded.to(self.device)
+                t2 = time.perf_counter()
+
+                if self.device.type == "cuda":
+                    torch.cuda.synchronize(self.device)
+                t3 = time.perf_counter()
+                with torch.amp.autocast(
+                    device_type=self.device.type,
+                    dtype=self.amp_dtype,
+                    enabled=self.amp_enabled,
+                ):
+                    sec_logits, route_logits, pii_logits = self._forward_heads(
+                        encoded["input_ids"], encoded["attention_mask"]
+                    )
+                if self.device.type == "cuda":
+                    torch.cuda.synchronize(self.device)
+                t4 = time.perf_counter()
+
+                sec_probs = torch.softmax(sec_logits.float(), dim=-1).cpu().tolist()
+                route_scores = torch.sigmoid(route_logits.float()).cpu().tolist()
+                decisions = self.model_router.route_batch(
+                    route_scores, lambda_cost=lambda_cost
+                )
+                t5 = time.perf_counter()
+
+                pii_probs = torch.softmax(pii_logits.float(), dim=-1).cpu().tolist()
+                pii_pred_ids = pii_logits.argmax(dim=-1).cpu().tolist()
+                attn_masks = encoded["attention_mask"].cpu().tolist()
+                per_prompt_eval = [
+                    (
+                        offsets,
+                        mask,
+                        p_ids,
+                        p_probs,
+                        float(s_prob[1]),
+                        [float(v) for v in r_vec],
+                        1,
+                    )
+                    for offsets, mask, p_ids, p_probs, s_prob, r_vec in zip(
+                        offset_mappings,
+                        attn_masks,
+                        pii_pred_ids,
+                        pii_probs,
+                        sec_probs,
+                        route_scores,
+                    )
+                ]
+            else:
+                # Sliding-window tokenization across full prompt length
+                per_prompt_offsets: list[list[tuple[int, int]]] = []
+                flat_windows: list[_TokenWindow] = []
+                prompt_window_ranges: list[tuple[int, int]] = []
+                for p_idx, norm_text in enumerate(normalized_list):
+                    body_offsets, p_windows = _build_token_windows(
+                        self.tokenizer,
+                        prompt_idx=p_idx,
+                        text=norm_text,
+                        max_context=active_max_ctx,
+                        stride=active_stride,
+                        overlap=active_overlap,
+                    )
+                    start_w = len(flat_windows)
+                    flat_windows.extend(p_windows)
+                    prompt_window_ranges.append((start_w, len(flat_windows)))
+                    per_prompt_offsets.append(body_offsets)
+                t2 = time.perf_counter()
+
+                if self.device.type == "cuda":
+                    torch.cuda.synchronize(self.device)
+                t3 = time.perf_counter()
+                w_sec_probs, w_route_scores, w_pii_ids, w_pii_probs = self._forward_windows(
+                    [w.input_ids for w in flat_windows], window_batch_size=active_win_bs
+                )
+                if self.device.type == "cuda":
+                    torch.cuda.synchronize(self.device)
+                t4 = time.perf_counter()
+
+                agg_route_scores: list[list[float]] = []
+                agg_unsafe_probs: list[float] = []
+                for w_start, w_end in prompt_window_ranges:
+                    max_unsafe = max(float(w_sec_probs[k][1]) for k in range(w_start, w_end))
+                    agg_unsafe_probs.append(max_unsafe)
+                    agg_vec = [
+                        max(float(w_route_scores[k][d]) for k in range(w_start, w_end))
+                        for d in range(len(AXIS_ORDER))
+                    ]
+                    agg_route_scores.append(agg_vec)
+
+                decisions = self.model_router.route_batch(
+                    agg_route_scores, lambda_cost=lambda_cost
+                )
+                t5 = time.perf_counter()
+
+                per_prompt_eval = []
+                for p_idx in range(len(prompts)):
+                    w_start, w_end = prompt_window_ranges[p_idx]
+                    body_offsets = per_prompt_offsets[p_idx]
+                    win_outs = [
+                        (flat_windows[k], w_pii_ids[k], w_pii_probs[k])
+                        for k in range(w_start, w_end)
+                    ]
+                    merged_ids, merged_probs = _merge_window_pii_tokens(
+                        len(body_offsets), win_outs
+                    )
+                    per_prompt_eval.append(
+                        (
+                            body_offsets,
+                            [1] * len(body_offsets),
+                            merged_ids,
+                            merged_probs,
+                            agg_unsafe_probs[p_idx],
+                            agg_route_scores[p_idx],
+                            w_end - w_start,
+                        )
+                    )
 
             t6 = time.perf_counter()
-            for idx, (
-                raw_prompt,
-                norm_text,
-                s_prob,
-                r_vec,
-                dec,
+            results: list[InferenceResult] = []
+            for raw_prompt, norm_text, dec, (
                 offsets,
                 mask,
                 p_ids,
                 p_probs,
-            ) in enumerate(
-                zip(
-                    prompts,
-                    normalized_list,
-                    sec_probs,
-                    route_scores,
-                    decisions,
-                    offset_mappings,
-                    attn_masks,
-                    pii_pred_ids,
-                    pii_probs,
-                )
-            ):
+                unsafe_p,
+                r_vec,
+                num_wins,
+            ) in zip(prompts, normalized_list, decisions, per_prompt_eval):
                 raw_entities = extract_pii_entities(
                     norm_text, offsets, mask, p_ids, p_probs, id2label=id2label
                 )
@@ -392,11 +735,8 @@ class GlaDosPipeline:
                     if redacted_norm.startswith("[USER] ")
                     else redacted_norm
                 )
-
-                unsafe_p = float(s_prob[1])
-                benign_p = float(s_prob[0])
+                benign_p = 1.0 - unsafe_p
                 is_unsafe = unsafe_p >= thresh
-
                 results.append(
                     InferenceResult(
                         prompt=raw_prompt,
@@ -416,9 +756,14 @@ class GlaDosPipeline:
                         rejected_pii_entities=rejected,
                         raw_pii_entities=raw_entities,
                         timings_ms={},
+                        num_windows=num_wins,
                     )
                 )
 
+            norm_ms = (t1 - t0) * 1000
+            tok_ms = (t2 - t1) * 1000
+            fwd_ms = (t4 - t3) * 1000
+            route_ms = (t5 - t4) * 1000
             val_ms = (time.perf_counter() - t6) * 1000
             total_ms = norm_ms + tok_ms + fwd_ms + route_ms + val_ms
             timing_summary = {
@@ -443,6 +788,11 @@ class GlaDosPipeline:
         security_threshold: float | None = None,
         validate_pii: bool | None = None,
         strict_gov_id: bool | None = None,
+        truncate: bool | None = None,
+        max_context: int | None = None,
+        stride: int | None = None,
+        overlap: int | None = None,
+        window_batch_size: int | None = None,
     ) -> InferenceResult:
         """Run unified inspection, routing, and validated PII redaction for a single prompt."""
         return self.inspect_batch(
@@ -451,6 +801,11 @@ class GlaDosPipeline:
             security_threshold=security_threshold,
             validate_pii=validate_pii,
             strict_gov_id=strict_gov_id,
+            truncate=truncate,
+            max_context=max_context,
+            stride=stride,
+            overlap=overlap,
+            window_batch_size=window_batch_size,
         )[0]
 
 
@@ -480,6 +835,30 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Disable deterministic PII validator (raw model redaction)",
     )
+    parser.add_argument(
+        "--truncate",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Toggle legacy truncation mode (--truncate) vs sliding window (--no-truncate)",
+    )
+    parser.add_argument(
+        "--max-context",
+        type=int,
+        default=None,
+        help="Override inference max_context tokens per window",
+    )
+    parser.add_argument(
+        "--stride",
+        type=int,
+        default=None,
+        help="Override sliding-window token stride",
+    )
+    parser.add_argument(
+        "--overlap",
+        type=int,
+        default=None,
+        help="Override sliding-window token overlap",
+    )
     return parser.parse_args()
 
 
@@ -489,11 +868,15 @@ def main() -> None:
         checkpoint_path=args.checkpoint,
         strict_gov_id=args.strict_gov_id,
         validate_pii=not args.no_validate,
+        truncate=args.truncate,
+        max_context=args.max_context,
+        stride=args.stride,
+        overlap=args.overlap,
     )
     res = pipe.inspect(args.prompt)
     print(f"Checkpoint : {pipe.checkpoint_name}")
     print(
-        f"Security   : {res.security_label} (Unsafe={res.unsafe_prob:.4f}, thresh={res.security_threshold:.3f})"
+        f"Security   : {res.security_label} (Unsafe={res.unsafe_prob:.4f}, thresh={res.security_threshold:.3f}, windows={res.num_windows})"
     )
     print(
         f"Route      : {res.route_decision.model_id} ({res.route_decision.tier}, loss={res.route_decision.loss:.4f})"
