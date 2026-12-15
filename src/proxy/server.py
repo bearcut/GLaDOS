@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from openai import APIError, AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,6 +20,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from inference import GlaDosPipeline  # noqa: E402
+from models._config import load_config  # noqa: E402
 from models.mmbert import MMBertBackbone  # noqa: E402
 from preprocessor.normalizer import PreTokenizerNormalizer  # noqa: E402
 from proxy.ring_buffer import OutputRingBuffer  # noqa: E402
@@ -33,13 +34,47 @@ FALLBACK_MODELS_CONFIG = PROJECT_ROOT / "configs" / "model.yaml"
 with open(DEFAULT_MODELS_CONFIG, "r", encoding="utf-8") as file:
     raw_models = yaml.safe_load(file)
 
-# Gemini OpenAI-compatible client (fast failover; proxy handles ranked fallback across enabled models)
-gemini_client = AsyncOpenAI(
-    api_key=environ.get("GEMINI_API_KEY") or "unconfigured",
-    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-    max_retries=1,
-    timeout=60.0,
+app_cfg = load_config()
+proxy_cfg = app_cfg.get("proxy", {})
+
+UPSTREAM_BASE_URL = environ.get("UPSTREAM_BASE_URL") or str(
+    proxy_cfg.get(
+        "upstream_base_url",
+        "https://generativelanguage.googleapis.com/v1beta/openai/",
+    )
 )
+PRIMARY_API_KEY_ENV = str(proxy_cfg.get("api_key_env", "UPSTREAM_API_KEY"))
+FALLBACK_API_KEY_ENVS: tuple[str, ...] = tuple(
+    str(name)
+    for name in proxy_cfg.get(
+        "fallback_api_key_envs", ["GEMINI_API_KEY", "OPENAI_API_KEY"]
+    )
+)
+
+
+def _resolve_api_key(http_request: Request | None = None) -> str | None:
+    """Resolve upstream API key from configured env vars or incoming Bearer header."""
+    for env_name in (PRIMARY_API_KEY_ENV, *FALLBACK_API_KEY_ENVS):
+        val = environ.get(env_name)
+        if val:
+            return val
+    if http_request is not None:
+        auth = http_request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+            if token:
+                return token
+    return None
+
+
+# General OpenAI-compatible upstream client (configured via configs/config.yaml -> proxy)
+upstream_client = AsyncOpenAI(
+    api_key=_resolve_api_key() or "unconfigured",
+    base_url=UPSTREAM_BASE_URL,
+    max_retries=int(proxy_cfg.get("max_retries", 1)),
+    timeout=float(proxy_cfg.get("timeout_seconds", 60.0)),
+)
+gemini_client = upstream_client  # Backwards-compatible alias
 logger = logging.getLogger("uvicorn.error")
 RETRYABLE_UPSTREAM_STATUSES = {429, 500, 502, 503, 504}
 
@@ -130,7 +165,7 @@ def get_model(model_id: str):
 
 @app.post("/v1/chat/completions")
 @app.post("/chat/completions")
-async def get_response(request: ChatCompletionRequest):
+async def get_response(request: ChatCompletionRequest, raw_request: Request):
     user_messages = [
         msg.content for msg in request.messages
         if msg.role == "user" and msg.content
@@ -170,14 +205,15 @@ async def get_response(request: ChatCompletionRequest):
             detail="GLaDOS has marked your request unfit for ai consumption",
         )
 
-    api_key = environ.get("GEMINI_API_KEY")
+    api_key = _resolve_api_key(raw_request)
     if not api_key:
+        checked_vars = ", ".join((PRIMARY_API_KEY_ENV, *FALLBACK_API_KEY_ENVS))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="GEMINI_API_KEY environment variable is not set.",
+            detail=f"Upstream API key is not set (checked env vars: {checked_vars}).",
         )
-    if gemini_client.api_key != api_key:
-        gemini_client.api_key = api_key
+    if upstream_client.api_key != api_key:
+        upstream_client.api_key = api_key
 
     # Rebuild messages with redacted user prompts in-place
     redacted_iter = iter(redacted_texts)
@@ -206,7 +242,7 @@ async def get_response(request: ChatCompletionRequest):
         base_payload["extra_body"] = extras
 
     upstream = None
-    gemini_model = candidate_models[0][0]
+    selected_model = candidate_models[0][0]
     used_tier = candidate_models[0][1]
     last_exc: APIError | None = None
 
@@ -221,8 +257,8 @@ async def get_response(request: ChatCompletionRequest):
             len(candidate_models),
         )
         try:
-            upstream = await gemini_client.chat.completions.create(**payload)
-            gemini_model = cand_model
+            upstream = await upstream_client.chat.completions.create(**payload)
+            selected_model = cand_model
             used_tier = cand_tier
             break
         except APIError as exc:
@@ -242,7 +278,7 @@ async def get_response(request: ChatCompletionRequest):
         raise HTTPException(status_code=502, detail=str(last_exc or "No upstream response"))
 
     glados_headers = {
-        "X-GLaDOS-Model": gemini_model,
+        "X-GLaDOS-Model": selected_model,
         "X-GLaDOS-Tier": used_tier,
     }
 
@@ -284,7 +320,11 @@ async def get_response(request: ChatCompletionRequest):
 
 
 def main() -> None:
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(
+        app,
+        host=str(proxy_cfg.get("host", "0.0.0.0")),
+        port=int(proxy_cfg.get("port", 8000)),
+    )
 
 
 if __name__ == "__main__":
