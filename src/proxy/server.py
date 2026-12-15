@@ -87,9 +87,50 @@ class ChatCompletionRequest(BaseModel):
 app = FastAPI(title="GlaDos Guardrail")
 
 
+def _build_openai_models() -> list[dict[str, Any]]:
+    created_ts = 1734220800
+    entries: list[dict[str, Any]] = [
+        {
+            "id": "auto",
+            "object": "model",
+            "created": created_ts,
+            "owned_by": "glados",
+            "context_length": max(
+                (int(m.get("context_length", 1048576)) for m in raw_models["models"] if m.get("enabled") is True),
+                default=1048576,
+            ),
+        }
+    ]
+    for item in raw_models["models"]:
+        if item.get("enabled") is not True:
+            continue
+        raw_id = str(item["id"])
+        owner, slug = raw_id.split("/", 1) if "/" in raw_id else ("google", raw_id)
+        entries.append(
+            {
+                "id": slug,
+                "object": "model",
+                "created": created_ts,
+                "owned_by": owner,
+                "context_length": int(item.get("context_length", 1048576)),
+            }
+        )
+    return entries
+
+
 @app.get("/v1/models")
+@app.get("/models")
 def model_info():
-    return active_model
+    return {"object": "list", "data": _build_openai_models()}
+
+
+@app.get("/v1/models/{model_id:path}")
+def get_model(model_id: str):
+    lookup = model_split.split(model_id)[-1]
+    for entry in _build_openai_models():
+        if entry["id"] in (model_id, lookup):
+            return entry
+    raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
 
 
 @app.post("/v1/chat/completions")
