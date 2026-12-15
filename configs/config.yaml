@@ -163,6 +163,17 @@ inference:
   stride: 384                        # Token step between consecutive windows (max_context - overlap)
   overlap: 128                       # Minimum overlapping body tokens preserved across window boundaries
   window_batch_size: 32              # Micro-batch size for forwarding expanded windows
+# 8. OpenAI-Compatible Upstream Proxy Settings
+proxy:
+  upstream_base_url: "https://aicredits.in/v1"
+  api_key_env: "UPSTREAM_API_KEY"    # Preferred env var (also supports UPSTREAM_BASE_URL override)
+  fallback_api_key_envs:             # Checked in order if api_key_env is unset
+    - "GEMINI_API_KEY"
+    - "OPENAI_API_KEY"
+  timeout_seconds: 60.0
+  max_retries: 1
+  host: "0.0.0.0"
+  port: 8000
 
 data:
   routing_train_path: "src/training/routing/train.parquet"
