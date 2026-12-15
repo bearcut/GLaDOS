@@ -17,8 +17,90 @@ routing:
 
 groups:
   # Active Gemini Developer API pool (IDs match Gemini OpenAI-compatible slugs verbatim, without google/)
+  ai_credits.in:
+      enabled: true
+      models:
+        - id: "upstage/solar-mini-4-5"
+          name: "Solar Mini 4.5"
+          tier: "budget"
+          enabled: true
+          context_length: 524288
+          pricing:
+            input_per_1m: 0.01
+            output_per_1m: 0.04
+          capabilities:
+            # AA-Briefcase Elo ~1320 | AA v5 Index 24, GPQA 92.4%, ProofBench 50.0% | TB 4.0 14.1%, FrontierCode 16.8% | LiveCodeBench 87.5%, MMLU-Pro 87.0% | Text-only, 524K ctx
+            creativity_scope: 0.42
+            reasoning: 0.10
+            constraint_ct: 0.56
+            domain_knowledge: 0.76
+            contextual_knowledge: 0.48
+
+        - id: "qwen/qwen3.7-flash"
+          name: "Qwen3.7 Flash"
+          tier: "budget"
+          enabled: true
+          context_length: 1000000
+          pricing:
+            input_per_1m: 0.04
+            output_per_1m: 0.14
+          capabilities:
+            # BenchLM 41.1/100 | Epoch GPQA 82.3% (think) / 80.8% (none), FrontierMath T1-3 19.3% | Structured output & tool-calling | Compact VLM coding/search | 1M ctx, native Vision+Video
+            creativity_scope: 0.52
+            reasoning: 0.05
+            constraint_ct: 0.54
+            domain_knowledge: 0.60
+            contextual_knowledge: 0.66
+
+        - id: "meta/muse-spark-1.2-contributor"
+          name: "Muse Spark 1.2 Contributor"
+          tier: "mid"
+          enabled: true
+          context_length: 1048576
+          pricing:
+            input_per_1m: 0.10
+            output_per_1m: 0.20
+          capabilities:
+            # Arena Text Elo 1493 | GPQA 90.4%, HLE-Text 45.5% | TB 2.1 69.7%, AutoBench 40.6%, TB 4.0 6.1% | SWE-V 86.6%, DeepSWE 54.9%, MMLU-Pro 88.3% | MMMU-Pro 86.1%, AA-LCR 79.0%, 1M ctx
+            creativity_scope: 0.83
+            reasoning: 0.18
+            constraint_ct: 0.66
+            domain_knowledge: 0.84
+            contextual_knowledge: 0.80
+
+        - id: "qwen/qwen4-35b-a3b"
+          name: "Qwen4 35B A3B"
+          tier: "mid"
+          enabled: true
+          context_length: 1048576
+          pricing:
+            input_per_1m: 0.06
+            output_per_1m: 0.36
+          capabilities:
+            # AA-Briefcase Elo 1487 | AA v5 Index 25, GPQA ~87-88%, HLE-D 11.1% | AutoBench-AA 57.9%, TB 4.1 21.2% | DeepSWE 61.8%, CritPt v2 14% | MMMU-Pro 76.0%, 1M ctx, Vision+Video
+            creativity_scope: 0.68
+            reasoning: 0.15
+            constraint_ct: 0.78
+            domain_knowledge: 0.78
+            contextual_knowledge: 0.72
+
+        - id: "z-ai/glm-5.3-flash"
+          name: "GLM 5.3 Flash"
+          tier: "high"
+          enabled: true
+          context_length: 1048576
+          pricing:
+            input_per_1m: 0.15
+            output_per_1m: 0.50
+          capabilities:
+            # 320B/18B MoE | AA v5 Index 28 (v4.1.1 57) | AutoBench 48.8% | DeepSWE v1.1 63.4%, Vals SWE 92.0%, LiveCodeBench 80.5% | Hybrid sparse+linear 1M ctx, Vision
+            creativity_scope: 0.76
+            reasoning: 0.24
+            constraint_ct: 0.76
+            domain_knowledge: 0.86
+            contextual_knowledge: 0.78
   gemini:
-    enabled: true
+    enabled: false
     models:
       - id: "gemini-3.1-flash-lite"
         name: "Gemini 3.1 Flash-Lite"

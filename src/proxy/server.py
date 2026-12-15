@@ -91,7 +91,7 @@ def _build_openai_models() -> list[dict[str, Any]]:
     created_ts = 1734220800
     entries: list[dict[str, Any]] = [
         {
-            "id": "auto",
+            "id": "glados-auto",
             "object": "model",
             "created": created_ts,
             "owned_by": "glados",
