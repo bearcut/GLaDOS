@@ -1,6 +1,21 @@
-# GlaDos — Zero-Latency AI Security & Routing Gateway
+<div align="center">
 
-> **Non-Autoregressive Inspection Proxy & Intelligence-Tier Router for LLM Gateways**
+<img src="img/title.svg" alt="GLaDOS Logo" width="260" />
+
+<h1>GLaDOS</h1>
+
+<p><strong>Zero-latency LLM security firewall, PII redactor, and cost-aware router — <em>testing your prompts, for science.</em></strong></p>
+
+<p>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch" />
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/OpenAI%20API-Compatible-412991?style=flat-square&logo=openai&logoColor=white" alt="OpenAI API Compatible" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Cake-Is%20a%20Lie-FF6F00?style=flat-square" alt="Cake Is a Lie" />
+</p>
+
+</div>
 
 | Target SLA | Backbone Model | Architecture | Unified Head 1 + 2 + 3 Footprint & Latency |
 | :---: | :---: | :---: | :---: |
