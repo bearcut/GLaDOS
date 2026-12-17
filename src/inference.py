@@ -6,10 +6,12 @@ import argparse
 from dataclasses import asdict, dataclass
 from pathlib import Path
 import sys
+import threading
 import time
 from typing import Any, Sequence
 
 import torch
+from torch import nn
 from transformers import AutoTokenizer
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -253,6 +255,43 @@ def _discover_latest_checkpoint(ckpt_dir: Path | None = None) -> Path | None:
     return all_ckpts[0] if all_ckpts else None
 
 
+class _UnifiedHeadsModule(nn.Module):
+    """Single compiled forward module wrapping shared backbone + Heads 1, 2, 3."""
+
+    def __init__(
+        self,
+        backbone: MMBertBackbone,
+        security_head: SecurityHead,
+        router_head: RouterHead,
+        pii_head: TokenConvNERHead,
+    ) -> None:
+        super().__init__()
+        self.backbone = backbone
+        self.security_head = security_head
+        self.router_head = router_head
+        self.pii_head = pii_head
+        self.use_hidden_mix: bool = int(getattr(pii_head, "num_mix_layers", 1)) > 1
+        self.mix_layers: int = int(getattr(pii_head, "num_mix_layers", 1))
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        backbone_out = self.backbone(
+            input_ids, attention_mask, output_hidden_states=self.use_hidden_mix
+        )
+        sec_logits = self.security_head(backbone_out["cls_embedding"])
+        route_logits = self.router_head(backbone_out["cls_embedding"])
+        ner_in = (
+            backbone_out["hidden_states"][-self.mix_layers :]
+            if self.use_hidden_mix
+            else backbone_out["last_hidden_state"]
+        )
+        pii_logits = self.pii_head(ner_in, attention_mask)
+        return sec_logits, route_logits, pii_logits
+
+
 class GlaDosPipeline:
     """
     Production single-pass inference engine running:
@@ -274,6 +313,9 @@ class GlaDosPipeline:
         stride: int | None = None,
         overlap: int | None = None,
         window_batch_size: int | None = None,
+        compile_model: bool | None = None,
+        compile_mode: str | None = None,
+        compile_dynamic: bool | None = None,
         warmup: bool = True,
     ):
         self.config_path = (
@@ -316,6 +358,24 @@ class GlaDosPipeline:
                 else window_batch_size
             ),
         )
+        self.compile_model: bool = (
+            bool(self.inference_cfg.get("compile_model", True))
+            if compile_model is None
+            else bool(compile_model)
+        )
+        self.compile_mode: str = (
+            str(self.inference_cfg.get("compile_mode", "default"))
+            if compile_mode is None
+            else str(compile_mode)
+        )
+        self.compile_dynamic: bool = (
+            bool(self.inference_cfg.get("compile_dynamic", True))
+            if compile_dynamic is None
+            else bool(compile_dynamic)
+        )
+        self._gpu_lock = threading.RLock()
+        self.is_compiled: bool = False
+        self.compile_warmup_s: float = 0.0
         self.amp_dtype = resolve_dtype(self.model_cfg["dtype"]) or torch.bfloat16
         self.device = (
             torch.device(device)
@@ -385,6 +445,7 @@ class GlaDosPipeline:
             for p in module.parameters():
                 p.requires_grad = False
 
+        self._rebuild_forward_callable()
         if warmup:
             self._warmup()
 
@@ -453,41 +514,54 @@ class GlaDosPipeline:
         if "threshold" in ckpt and ckpt["threshold"] is not None:
             self.security_threshold = float(ckpt["threshold"])
         self.checkpoint_name = path.name
+        if hasattr(self, "_gpu_lock"):
+            self._rebuild_forward_callable()
+
+    def _rebuild_forward_callable(self) -> None:
+        raw_module = _UnifiedHeadsModule(
+            self.backbone, self.security_head, self.router_head, self.pii_head
+        )
+        self._raw_unified_module = raw_module
+        self._forward_callable: Any = raw_module
+        self.is_compiled = False
+        if self.compile_model and self.device.type == "cuda" and hasattr(torch, "compile"):
+            self._forward_callable = torch.compile(
+                raw_module,
+                mode=self.compile_mode,
+                dynamic=self.compile_dynamic,
+            )
+            self.is_compiled = True
 
     def _forward_heads(
         self,
         input_ids: torch.Tensor,
         attention_mask: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        mix_layers = getattr(self.pii_head, "num_mix_layers", 1)
-        use_hidden_mix = mix_layers > 1
-        backbone_out = self.backbone(
-            input_ids, attention_mask, output_hidden_states=use_hidden_mix
-        )
-        sec_logits = self.security_head(backbone_out["cls_embedding"])
-        route_logits = self.router_head(backbone_out["cls_embedding"])
-        ner_in = (
-            backbone_out["hidden_states"][-mix_layers:]
-            if use_hidden_mix
-            else backbone_out["last_hidden_state"]
-        )
-        pii_logits = self.pii_head(ner_in, attention_mask)
-        return sec_logits, route_logits, pii_logits
+        with self._gpu_lock:
+            return self._forward_callable(input_ids, attention_mask)
 
     def _warmup(self) -> None:
-        toks = self.tokenizer("[USER] pipeline warmup", return_tensors="pt").to(
-            self.device
-        )
+        t0 = time.perf_counter()
+        warmup_prompts = ["[USER] pipeline warmup"]
+        if self.is_compiled:
+            # Second distinct length stabilizes torch.compile dynamic=True symbolic shapes before serving.
+            warmup_prompts.append(
+                "[USER] pipeline warmup sequence with extra contextual tokens to stabilize dynamic compilation shapes"
+            )
         with torch.inference_mode():
-            with torch.amp.autocast(
-                device_type=self.device.type,
-                dtype=self.amp_dtype,
-                enabled=self.amp_enabled,
-            ):
-                for _ in range(2):
-                    self._forward_heads(toks["input_ids"], toks["attention_mask"])
+            with self._gpu_lock:
+                with torch.amp.autocast(
+                    device_type=self.device.type,
+                    dtype=self.amp_dtype,
+                    enabled=self.amp_enabled,
+                ):
+                    for text in warmup_prompts:
+                        toks = self.tokenizer(text, return_tensors="pt").to(self.device)
+                        for _ in range(2):
+                            self._forward_heads(toks["input_ids"], toks["attention_mask"])
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
+        self.compile_warmup_s = time.perf_counter() - t0
 
     def _forward_windows(
         self,
@@ -566,220 +640,221 @@ class GlaDosPipeline:
             else int(window_batch_size),
         )
 
-        prev_enabled = self.validator.enabled
-        prev_strict = self.validator.strict_gov_id
-        if validate_pii is not None:
-            self.validator.enabled = bool(validate_pii)
-        if strict_gov_id is not None:
-            self.validator.strict_gov_id = bool(strict_gov_id)
+        with self._gpu_lock:
+            prev_enabled = self.validator.enabled
+            prev_strict = self.validator.strict_gov_id
+            if validate_pii is not None:
+                self.validator.enabled = bool(validate_pii)
+            if strict_gov_id is not None:
+                self.validator.strict_gov_id = bool(strict_gov_id)
 
-        try:
-            t0 = time.perf_counter()
-            normalized_list = [
-                self.normalizer.format_conversation([{"role": "user", "content": p}])
-                for p in prompts
-            ]
-            t1 = time.perf_counter()
-
-            id2label = getattr(self.pii_head, "id2label", PII_IO_ID2LABEL)
-
-            if active_truncate:
-                encoded = self.tokenizer(
-                    normalized_list,
-                    padding=True,
-                    truncation=True,
-                    max_length=active_max_ctx,
-                    return_offsets_mapping=True,
-                    return_tensors="pt",
-                )
-                offset_mappings = encoded.pop("offset_mapping").tolist()
-                encoded = encoded.to(self.device)
-                t2 = time.perf_counter()
-
-                if self.device.type == "cuda":
-                    torch.cuda.synchronize(self.device)
-                t3 = time.perf_counter()
-                with torch.amp.autocast(
-                    device_type=self.device.type,
-                    dtype=self.amp_dtype,
-                    enabled=self.amp_enabled,
-                ):
-                    sec_logits, route_logits, pii_logits = self._forward_heads(
-                        encoded["input_ids"], encoded["attention_mask"]
-                    )
-                if self.device.type == "cuda":
-                    torch.cuda.synchronize(self.device)
-                t4 = time.perf_counter()
-
-                sec_probs = torch.softmax(sec_logits.float(), dim=-1).cpu().tolist()
-                route_scores = torch.sigmoid(route_logits.float()).cpu().tolist()
-                decisions = self.model_router.route_batch(
-                    route_scores, lambda_cost=lambda_cost
-                )
-                t5 = time.perf_counter()
-
-                pii_probs = torch.softmax(pii_logits.float(), dim=-1).cpu().tolist()
-                pii_pred_ids = pii_logits.argmax(dim=-1).cpu().tolist()
-                attn_masks = encoded["attention_mask"].cpu().tolist()
-                per_prompt_eval = [
-                    (
-                        offsets,
-                        mask,
-                        p_ids,
-                        p_probs,
-                        float(s_prob[1]),
-                        [float(v) for v in r_vec],
-                        1,
-                    )
-                    for offsets, mask, p_ids, p_probs, s_prob, r_vec in zip(
-                        offset_mappings,
-                        attn_masks,
-                        pii_pred_ids,
-                        pii_probs,
-                        sec_probs,
-                        route_scores,
-                    )
+            try:
+                t0 = time.perf_counter()
+                normalized_list = [
+                    self.normalizer.format_conversation([{"role": "user", "content": p}])
+                    for p in prompts
                 ]
-            else:
-                # Sliding-window tokenization across full prompt length
-                per_prompt_offsets: list[list[tuple[int, int]]] = []
-                flat_windows: list[_TokenWindow] = []
-                prompt_window_ranges: list[tuple[int, int]] = []
-                for p_idx, norm_text in enumerate(normalized_list):
-                    body_offsets, p_windows = _build_token_windows(
-                        self.tokenizer,
-                        prompt_idx=p_idx,
-                        text=norm_text,
-                        max_context=active_max_ctx,
-                        stride=active_stride,
-                        overlap=active_overlap,
+                t1 = time.perf_counter()
+
+                id2label = getattr(self.pii_head, "id2label", PII_IO_ID2LABEL)
+
+                if active_truncate:
+                    encoded = self.tokenizer(
+                        normalized_list,
+                        padding=True,
+                        truncation=True,
+                        max_length=active_max_ctx,
+                        return_offsets_mapping=True,
+                        return_tensors="pt",
                     )
-                    start_w = len(flat_windows)
-                    flat_windows.extend(p_windows)
-                    prompt_window_ranges.append((start_w, len(flat_windows)))
-                    per_prompt_offsets.append(body_offsets)
-                t2 = time.perf_counter()
+                    offset_mappings = encoded.pop("offset_mapping").tolist()
+                    encoded = encoded.to(self.device)
+                    t2 = time.perf_counter()
 
-                if self.device.type == "cuda":
-                    torch.cuda.synchronize(self.device)
-                t3 = time.perf_counter()
-                w_sec_probs, w_route_scores, w_pii_ids, w_pii_probs = self._forward_windows(
-                    [w.input_ids for w in flat_windows], window_batch_size=active_win_bs
-                )
-                if self.device.type == "cuda":
-                    torch.cuda.synchronize(self.device)
-                t4 = time.perf_counter()
+                    if self.device.type == "cuda":
+                        torch.cuda.synchronize(self.device)
+                    t3 = time.perf_counter()
+                    with torch.amp.autocast(
+                        device_type=self.device.type,
+                        dtype=self.amp_dtype,
+                        enabled=self.amp_enabled,
+                    ):
+                        sec_logits, route_logits, pii_logits = self._forward_heads(
+                            encoded["input_ids"], encoded["attention_mask"]
+                        )
+                    if self.device.type == "cuda":
+                        torch.cuda.synchronize(self.device)
+                    t4 = time.perf_counter()
 
-                agg_route_scores: list[list[float]] = []
-                agg_unsafe_probs: list[float] = []
-                for w_start, w_end in prompt_window_ranges:
-                    max_unsafe = max(float(w_sec_probs[k][1]) for k in range(w_start, w_end))
-                    agg_unsafe_probs.append(max_unsafe)
-                    agg_vec = [
-                        max(float(w_route_scores[k][d]) for k in range(w_start, w_end))
-                        for d in range(len(AXIS_ORDER))
-                    ]
-                    agg_route_scores.append(agg_vec)
-
-                decisions = self.model_router.route_batch(
-                    agg_route_scores, lambda_cost=lambda_cost
-                )
-                t5 = time.perf_counter()
-
-                per_prompt_eval = []
-                for p_idx in range(len(prompts)):
-                    w_start, w_end = prompt_window_ranges[p_idx]
-                    body_offsets = per_prompt_offsets[p_idx]
-                    win_outs = [
-                        (flat_windows[k], w_pii_ids[k], w_pii_probs[k])
-                        for k in range(w_start, w_end)
-                    ]
-                    merged_ids, merged_probs = _merge_window_pii_tokens(
-                        len(body_offsets), win_outs
+                    sec_probs = torch.softmax(sec_logits.float(), dim=-1).cpu().tolist()
+                    route_scores = torch.sigmoid(route_logits.float()).cpu().tolist()
+                    decisions = self.model_router.route_batch(
+                        route_scores, lambda_cost=lambda_cost
                     )
-                    per_prompt_eval.append(
+                    t5 = time.perf_counter()
+
+                    pii_probs = torch.softmax(pii_logits.float(), dim=-1).cpu().tolist()
+                    pii_pred_ids = pii_logits.argmax(dim=-1).cpu().tolist()
+                    attn_masks = encoded["attention_mask"].cpu().tolist()
+                    per_prompt_eval = [
                         (
-                            body_offsets,
-                            [1] * len(body_offsets),
-                            merged_ids,
-                            merged_probs,
-                            agg_unsafe_probs[p_idx],
-                            agg_route_scores[p_idx],
-                            w_end - w_start,
+                            offsets,
+                            mask,
+                            p_ids,
+                            p_probs,
+                            float(s_prob[1]),
+                            [float(v) for v in r_vec],
+                            1,
+                        )
+                        for offsets, mask, p_ids, p_probs, s_prob, r_vec in zip(
+                            offset_mappings,
+                            attn_masks,
+                            pii_pred_ids,
+                            pii_probs,
+                            sec_probs,
+                            route_scores,
+                        )
+                    ]
+                else:
+                    # Sliding-window tokenization across full prompt length
+                    per_prompt_offsets: list[list[tuple[int, int]]] = []
+                    flat_windows: list[_TokenWindow] = []
+                    prompt_window_ranges: list[tuple[int, int]] = []
+                    for p_idx, norm_text in enumerate(normalized_list):
+                        body_offsets, p_windows = _build_token_windows(
+                            self.tokenizer,
+                            prompt_idx=p_idx,
+                            text=norm_text,
+                            max_context=active_max_ctx,
+                            stride=active_stride,
+                            overlap=active_overlap,
+                        )
+                        start_w = len(flat_windows)
+                        flat_windows.extend(p_windows)
+                        prompt_window_ranges.append((start_w, len(flat_windows)))
+                        per_prompt_offsets.append(body_offsets)
+                    t2 = time.perf_counter()
+
+                    if self.device.type == "cuda":
+                        torch.cuda.synchronize(self.device)
+                    t3 = time.perf_counter()
+                    w_sec_probs, w_route_scores, w_pii_ids, w_pii_probs = self._forward_windows(
+                        [w.input_ids for w in flat_windows], window_batch_size=active_win_bs
+                    )
+                    if self.device.type == "cuda":
+                        torch.cuda.synchronize(self.device)
+                    t4 = time.perf_counter()
+
+                    agg_route_scores: list[list[float]] = []
+                    agg_unsafe_probs: list[float] = []
+                    for w_start, w_end in prompt_window_ranges:
+                        max_unsafe = max(float(w_sec_probs[k][1]) for k in range(w_start, w_end))
+                        agg_unsafe_probs.append(max_unsafe)
+                        agg_vec = [
+                            max(float(w_route_scores[k][d]) for k in range(w_start, w_end))
+                            for d in range(len(AXIS_ORDER))
+                        ]
+                        agg_route_scores.append(agg_vec)
+
+                    decisions = self.model_router.route_batch(
+                        agg_route_scores, lambda_cost=lambda_cost
+                    )
+                    t5 = time.perf_counter()
+
+                    per_prompt_eval = []
+                    for p_idx in range(len(prompts)):
+                        w_start, w_end = prompt_window_ranges[p_idx]
+                        body_offsets = per_prompt_offsets[p_idx]
+                        win_outs = [
+                            (flat_windows[k], w_pii_ids[k], w_pii_probs[k])
+                            for k in range(w_start, w_end)
+                        ]
+                        merged_ids, merged_probs = _merge_window_pii_tokens(
+                            len(body_offsets), win_outs
+                        )
+                        per_prompt_eval.append(
+                            (
+                                body_offsets,
+                                [1] * len(body_offsets),
+                                merged_ids,
+                                merged_probs,
+                                agg_unsafe_probs[p_idx],
+                                agg_route_scores[p_idx],
+                                w_end - w_start,
+                            )
+                        )
+
+                t6 = time.perf_counter()
+                results: list[InferenceResult] = []
+                for raw_prompt, norm_text, dec, (
+                    offsets,
+                    mask,
+                    p_ids,
+                    p_probs,
+                    unsafe_p,
+                    r_vec,
+                    num_wins,
+                ) in zip(prompts, normalized_list, decisions, per_prompt_eval):
+                    raw_entities = extract_pii_entities(
+                        norm_text, offsets, mask, p_ids, p_probs, id2label=id2label
+                    )
+                    # Suppress accidental matches inside the synthetic '[USER] ' structural tag
+                    raw_entities = [
+                        e for e in raw_entities if int(e["end"]) > len("[USER] ")
+                    ]
+                    accepted, rejected, redacted_norm = self.validator.filter_and_redact(
+                        norm_text, raw_entities
+                    )
+                    redacted_prompt = (
+                        redacted_norm[len("[USER] ") :]
+                        if redacted_norm.startswith("[USER] ")
+                        else redacted_norm
+                    )
+                    benign_p = 1.0 - unsafe_p
+                    is_unsafe = unsafe_p >= thresh
+                    results.append(
+                        InferenceResult(
+                            prompt=raw_prompt,
+                            normalized_text=norm_text,
+                            redacted_text=redacted_norm,
+                            redacted_prompt=redacted_prompt,
+                            is_unsafe=is_unsafe,
+                            security_label=SECURITY_LABELS[int(is_unsafe)],
+                            benign_prob=benign_p,
+                            unsafe_prob=unsafe_p,
+                            security_threshold=thresh,
+                            complexity_vector={
+                                axis: float(val) for axis, val in zip(AXIS_ORDER, r_vec)
+                            },
+                            route_decision=dec,
+                            pii_entities=accepted,
+                            rejected_pii_entities=rejected,
+                            raw_pii_entities=raw_entities,
+                            timings_ms={},
+                            num_windows=num_wins,
                         )
                     )
 
-            t6 = time.perf_counter()
-            results: list[InferenceResult] = []
-            for raw_prompt, norm_text, dec, (
-                offsets,
-                mask,
-                p_ids,
-                p_probs,
-                unsafe_p,
-                r_vec,
-                num_wins,
-            ) in zip(prompts, normalized_list, decisions, per_prompt_eval):
-                raw_entities = extract_pii_entities(
-                    norm_text, offsets, mask, p_ids, p_probs, id2label=id2label
-                )
-                # Suppress accidental matches inside the synthetic '[USER] ' structural tag
-                raw_entities = [
-                    e for e in raw_entities if int(e["end"]) > len("[USER] ")
-                ]
-                accepted, rejected, redacted_norm = self.validator.filter_and_redact(
-                    norm_text, raw_entities
-                )
-                redacted_prompt = (
-                    redacted_norm[len("[USER] ") :]
-                    if redacted_norm.startswith("[USER] ")
-                    else redacted_norm
-                )
-                benign_p = 1.0 - unsafe_p
-                is_unsafe = unsafe_p >= thresh
-                results.append(
-                    InferenceResult(
-                        prompt=raw_prompt,
-                        normalized_text=norm_text,
-                        redacted_text=redacted_norm,
-                        redacted_prompt=redacted_prompt,
-                        is_unsafe=is_unsafe,
-                        security_label=SECURITY_LABELS[int(is_unsafe)],
-                        benign_prob=benign_p,
-                        unsafe_prob=unsafe_p,
-                        security_threshold=thresh,
-                        complexity_vector={
-                            axis: float(val) for axis, val in zip(AXIS_ORDER, r_vec)
-                        },
-                        route_decision=dec,
-                        pii_entities=accepted,
-                        rejected_pii_entities=rejected,
-                        raw_pii_entities=raw_entities,
-                        timings_ms={},
-                        num_windows=num_wins,
-                    )
-                )
-
-            norm_ms = (t1 - t0) * 1000
-            tok_ms = (t2 - t1) * 1000
-            fwd_ms = (t4 - t3) * 1000
-            route_ms = (t5 - t4) * 1000
-            val_ms = (time.perf_counter() - t6) * 1000
-            total_ms = norm_ms + tok_ms + fwd_ms + route_ms + val_ms
-            timing_summary = {
-                "norm_ms": norm_ms,
-                "tok_ms": tok_ms,
-                "model_heads_ms": fwd_ms,
-                "route_ms": route_ms,
-                "pii_validate_redact_ms": val_ms,
-                "total_ms": total_ms,
-            }
-            for res in results:
-                res.timings_ms = dict(timing_summary)
-            return results
-        finally:
-            self.validator.enabled = prev_enabled
-            self.validator.strict_gov_id = prev_strict
+                norm_ms = (t1 - t0) * 1000
+                tok_ms = (t2 - t1) * 1000
+                fwd_ms = (t4 - t3) * 1000
+                route_ms = (t5 - t4) * 1000
+                val_ms = (time.perf_counter() - t6) * 1000
+                total_ms = norm_ms + tok_ms + fwd_ms + route_ms + val_ms
+                timing_summary = {
+                    "norm_ms": norm_ms,
+                    "tok_ms": tok_ms,
+                    "model_heads_ms": fwd_ms,
+                    "route_ms": route_ms,
+                    "pii_validate_redact_ms": val_ms,
+                    "total_ms": total_ms,
+                }
+                for res in results:
+                    res.timings_ms = dict(timing_summary)
+                return results
+            finally:
+                self.validator.enabled = prev_enabled
+                self.validator.strict_gov_id = prev_strict
 
     def inspect(
         self,
@@ -859,6 +934,12 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="Override sliding-window token overlap",
     )
+    parser.add_argument(
+        "--compile",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable (--compile) or disable (--no-compile) torch.compile during inference",
+    )
     return parser.parse_args()
 
 
@@ -872,6 +953,7 @@ def main() -> None:
         max_context=args.max_context,
         stride=args.stride,
         overlap=args.overlap,
+        compile_model=args.compile,
     )
     res = pipe.inspect(args.prompt)
     print(f"Checkpoint : {pipe.checkpoint_name}")

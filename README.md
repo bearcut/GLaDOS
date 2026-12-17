@@ -64,7 +64,7 @@ flowchart LR
 | **Head 3: PII NER** | **Trained & Validated** | [src/models/pii_ner_head.py](src/models/pii_ner_head.py) + [src/pii_validator.py](src/pii_validator.py) — 12-class `IO` + 7-layer `ScalarMix` + 2-layer `Conv1d` on frozen Head 2 backbone (`22,100` train / `3,900` test across `11` categories). Held-out test **`0.8990` Micro F1 / `0.8676` Macro F1 / `6.35%` Clean-Neg FPR**. |
 | **Unified Inference Pipeline** | **All 3 Heads Active** | [src/inference.py](src/inference.py) (`GlaDosPipeline`) + [src/pii_validator.py](src/pii_validator.py) run single-pass Security, Routing, and Luhn/regex/confidence-validated PII redaction with `0%` Head 1/2 drift (`18.10 ms` single-prompt steady-state, `0.95 ms/prompt` at `bs=32`). |
 | **FastAPI Proxy & Output Ring Buffer** | **Next Up (Stub)** | [src/proxy/server.py](src/proxy/server.py) and [src/proxy/ring_buffer.py](src/proxy/ring_buffer.py) — streaming SSE boundary redaction and HTTP proxy orchestration. |
-| **Single-Request `<10ms` Optimization** | **Planned** | [benchmarks/latency_arena.py](benchmarks/latency_arena.py) — `torch.compile` CUDA Graphs / ONNX Runtime / TensorRT export for `batch=1` `< 10 ms` latency (current eager `batch=1` is ~`29–32 ms`). |
+| **Single-Request `<10ms` Optimization** | **Benchmarks Ready** | [benchmarks/latency_benchmarks.py](benchmarks/latency_benchmarks.py) + [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) — `torch.compile` inference, fake OpenAI upstream, and concurrent load generator reporting `p50` / `p95` / `p99`. |
 
 ---
 
@@ -109,7 +109,8 @@ src/
 benchmarks/
   curated_cases.py                 # Separated suites: HEAD1_SUITE (230), HEAD2_SUITE (38), HEAD3_SUITE (36)
   dry_run_suite.py                 # Interactive (/1, /2, /3) & CLI suite grading all 3 heads + router
-  latency_arena.py                 # ONNX/TensorRT benchmark stub
+  fake_upstream.py                 # Mock OpenAI upstream server (/v1/models & /v1/chat/completions)
+  latency_benchmarks.py            # Eager vs compiled engine & concurrent proxy load benchmarks
 ```
 
 ---

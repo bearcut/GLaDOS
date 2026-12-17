@@ -163,6 +163,9 @@ inference:
   stride: 384                        # Token step between consecutive windows (max_context - overlap)
   overlap: 128                       # Minimum overlapping body tokens preserved across window boundaries
   window_batch_size: 32              # Micro-batch size for forwarding expanded windows
+  compile_model: true                # Enable torch.compile on backbone + 3 heads during inference
+  compile_mode: "default"            # "default" (dynamic Inductor), "reduce-overhead", or "max-autotune"
+  compile_dynamic: true              # Symbolic seq_len to avoid recompiling across prompt lengths
 # 8. OpenAI-Compatible Upstream Proxy Settings
 proxy:
   upstream_base_url: "https://aicredits.in/v1"
