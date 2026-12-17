@@ -166,6 +166,7 @@ class LocalUvicornServer:
     def start(self, timeout_s: float = 15.0) -> "LocalUvicornServer":
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.bind((self.host, self.requested_port))
         sock.listen(128)
         sock.setblocking(False)

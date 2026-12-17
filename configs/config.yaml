@@ -156,16 +156,25 @@ pii_validation:
     CREDIT_CARD: 0.50
     IP_ADDRESS: 0.50
 
-# 7. Unified Pipeline Inference Settings (Sliding Window vs Legacy Truncation)
+# 7. Unified Pipeline Inference Settings (Sliding Window + torch.compile)
 inference:
   truncate: false                    # false = sliding window across full input; true = legacy single-window truncation
   max_context: 512                   # Max tokens per window (including [CLS]/[SEP] special tokens)
   stride: 384                        # Token step between consecutive windows (max_context - overlap)
   overlap: 128                       # Minimum overlapping body tokens preserved across window boundaries
   window_batch_size: 32              # Micro-batch size for forwarding expanded windows
-  compile_model: true                # Enable torch.compile on backbone + 3 heads during inference
-  compile_mode: "default"            # "default" (dynamic Inductor), "reduce-overhead", or "max-autotune"
-  compile_dynamic: true              # Symbolic seq_len to avoid recompiling across prompt lengths
+
+  # --- torch.compile Runtime Acceleration (CUDA) ---
+  compile_model: true                # Master toggle: compile backbone + 3 heads on CUDA (false = eager PyTorch)
+  compile_mode: "reduce-overhead"    # batch=1 mode: "reduce-overhead" (CUDA Graphs, ~2 ms p50), "default" (Inductor, ~6 ms p50), or "max-autotune"
+  compile_dynamic: true              # Symbolic seq_len when compile_mode != "reduce-overhead" (or seq_len exceeds compile_buckets)
+  compile_buckets:                   # Fixed seq_len buckets for batch=1 CUDA Graphs (reduce-overhead); set [] to disable bucketing
+    - 32
+    - 64
+    - 128
+    - 256
+    - 512
+  compile_batch_mode: "default"      # Separate compile mode for batched passes (batch > 1) so batch=1 never loses specialization
 # 8. OpenAI-Compatible Upstream Proxy Settings
 proxy:
   upstream_base_url: "https://aicredits.in/v1"

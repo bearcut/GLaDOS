@@ -5,12 +5,14 @@ import json
 import logging
 from os import environ
 from pathlib import Path
+import socket
 import sys
 from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from openai import APIError, AsyncOpenAI
+import httpx2
+from openai import APIError, AsyncOpenAI, DefaultAsyncHttpxClient
 from pydantic import BaseModel, ConfigDict, Field
 import uvicorn
 import yaml
@@ -73,6 +75,11 @@ upstream_client = AsyncOpenAI(
     base_url=UPSTREAM_BASE_URL,
     max_retries=int(proxy_cfg.get("max_retries", 1)),
     timeout=float(proxy_cfg.get("timeout_seconds", 60.0)),
+    http_client=DefaultAsyncHttpxClient(
+        transport=httpx2.AsyncHTTPTransport(
+            socket_options=[(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
+        )
+    ),
 )
 gemini_client = upstream_client  # Backwards-compatible alias
 

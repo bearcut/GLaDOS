@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import random
+import socket
 import sys
 import time
 from typing import Any, Sequence
@@ -164,8 +165,8 @@ def benchmark_engine_mode(
     samples: Sequence[BenchmarkSample],
     checkpoint: Path | None,
     compile_model: bool,
-    compile_mode: str,
-    compile_dynamic: bool,
+    compile_mode: str | None,
+    compile_dynamic: bool | None,
     batch_size: int = 32,
 ) -> tuple[dict[str, Any], list[tuple[str, str]]]:
     """Benchmark GlaDosPipeline single-prompt & batched inference (Eager or Compiled)."""
@@ -311,10 +312,14 @@ async def run_proxy_load_async(
     """Drive concurrent HTTP/SSE requests against the running GLaDOS proxy."""
     max_conns = max(concurrency * 2, 16)
     limits = httpx.Limits(max_connections=max_conns, max_keepalive_connections=max_conns)
+    transport = httpx.AsyncHTTPTransport(
+        limits=limits,
+        socket_options=[(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)],
+    )
     async with httpx.AsyncClient(
         base_url=proxy_origin,
         timeout=httpx.Timeout(60.0),
-        limits=limits,
+        transport=transport,
     ) as client:
         # Warm up connection pool and FastAPI worker threads.
         for sample in samples[: min(warmup_count, len(samples))]:
@@ -373,8 +378,8 @@ def run_proxy_load_suite(
     samples: Sequence[BenchmarkSample],
     checkpoint: Path | None,
     compile_model: bool,
-    compile_mode: str,
-    compile_dynamic: bool,
+    compile_mode: str | None,
+    compile_dynamic: bool | None,
     concurrencies: Sequence[int],
     stream_concurrencies: Sequence[int],
     upstream_delay_ms: float,
@@ -398,11 +403,15 @@ def run_proxy_load_suite(
         )
         # Ensure requested checkpoint / compile flags are active on proxy.server.pipe
         current_pipe = getattr(proxy_server, "pipe", None)
+        mode_mismatch = (
+            compile_mode is not None
+            and str(getattr(current_pipe, "compile_mode", "")) != str(compile_mode)
+        )
         if (
             checkpoint is not None
             or current_pipe is None
             or bool(getattr(current_pipe, "compile_model", None)) != bool(compile_model)
-            or str(getattr(current_pipe, "compile_mode", "")) != str(compile_mode)
+            or mode_mismatch
         ):
             proxy_server.pipe = None
             _release_pipeline(current_pipe)
@@ -583,15 +592,15 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--compile-mode",
-        default="default",
+        default=None,
         choices=("default", "reduce-overhead", "max-autotune"),
-        help="torch.compile optimization mode",
+        help="torch.compile optimization mode (defaults to configs/config.yaml -> inference.compile_mode)",
     )
     parser.add_argument(
         "--compile-dynamic",
         action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Enable dynamic shapes in torch.compile (default: True)",
+        default=None,
+        help="Override dynamic shapes in torch.compile (defaults to configs/config.yaml)",
     )
     parser.add_argument(
         "--skip-eager",
@@ -700,8 +709,9 @@ def main() -> None:
             report["engine_runs"].append(eager_report)
 
         if args.compile:
+            mode_label = args.compile_mode or "config-default"
             console.print(
-                f"[bold]Running Phase A2: In-process Compiled ({args.compile_mode}, dynamic={args.compile_dynamic})...[/bold]"
+                f"[bold]Running Phase A2: In-process Compiled ({mode_label}, dynamic={args.compile_dynamic})...[/bold]"
             )
             compiled_report, compiled_decisions = benchmark_engine_mode(
                 samples=samples,

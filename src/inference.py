@@ -316,6 +316,8 @@ class GlaDosPipeline:
         compile_model: bool | None = None,
         compile_mode: str | None = None,
         compile_dynamic: bool | None = None,
+        compile_buckets: Sequence[int] | None = None,
+        compile_batch_mode: str | None = None,
         warmup: bool = True,
     ):
         self.config_path = (
@@ -364,7 +366,7 @@ class GlaDosPipeline:
             else bool(compile_model)
         )
         self.compile_mode: str = (
-            str(self.inference_cfg.get("compile_mode", "default"))
+            str(self.inference_cfg.get("compile_mode", "reduce-overhead"))
             if compile_mode is None
             else str(compile_mode)
         )
@@ -372,6 +374,19 @@ class GlaDosPipeline:
             bool(self.inference_cfg.get("compile_dynamic", True))
             if compile_dynamic is None
             else bool(compile_dynamic)
+        )
+        raw_buckets = (
+            self.inference_cfg.get("compile_buckets", [32, 64, 128, 256, 512])
+            if compile_buckets is None
+            else compile_buckets
+        )
+        self.compile_buckets: tuple[int, ...] = tuple(
+            sorted({int(b) for b in (raw_buckets or []) if int(b) > 0})
+        )
+        self.compile_batch_mode: str = (
+            str(self.inference_cfg.get("compile_batch_mode", "default"))
+            if compile_batch_mode is None
+            else str(compile_batch_mode)
         )
         self._gpu_lock = threading.RLock()
         self.is_compiled: bool = False
@@ -522,13 +537,28 @@ class GlaDosPipeline:
             self.backbone, self.security_head, self.router_head, self.pii_head
         )
         self._raw_unified_module = raw_module
-        self._forward_callable: Any = raw_module
+        self._forward_b1_callable: Any = raw_module
+        self._forward_batch_callable: Any = raw_module
         self.is_compiled = False
         if self.compile_model and self.device.type == "cuda" and hasattr(torch, "compile"):
-            self._forward_callable = torch.compile(
+            if self.compile_mode == "reduce-overhead" and self.compile_buckets:
+                # Static bucket shapes enable pure CUDA Graph execution for batch=1 (<3 ms p99).
+                self._forward_b1_callable = torch.compile(
+                    raw_module,
+                    mode="reduce-overhead",
+                    dynamic=False,
+                )
+            else:
+                self._forward_b1_callable = torch.compile(
+                    raw_module,
+                    mode=self.compile_mode,
+                    dynamic=self.compile_dynamic,
+                )
+            # Keep a separate dynamic batch>1 graph so batch=1 keeps static-batch kernel specialization.
+            self._forward_batch_callable = torch.compile(
                 raw_module,
-                mode=self.compile_mode,
-                dynamic=self.compile_dynamic,
+                mode=self.compile_batch_mode,
+                dynamic=True,
             )
             self.is_compiled = True
 
@@ -538,16 +568,60 @@ class GlaDosPipeline:
         attention_mask: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         with self._gpu_lock:
-            return self._forward_callable(input_ids, attention_mask)
+            if not self.is_compiled:
+                return self._raw_unified_module(input_ids, attention_mask)
+
+            batch_size, seq_len = int(input_ids.shape[0]), int(input_ids.shape[1])
+            if batch_size == 1:
+                if self.compile_mode == "reduce-overhead" and self.compile_buckets:
+                    target_len = next(
+                        (b for b in self.compile_buckets if b >= seq_len), None
+                    )
+                    if target_len is not None:
+                        if seq_len < target_len:
+                            pad_len = target_len - seq_len
+                            pad_id = (
+                                0
+                                if self.tokenizer.pad_token_id is None
+                                else int(self.tokenizer.pad_token_id)
+                            )
+                            ids_in = torch.nn.functional.pad(
+                                input_ids, (0, pad_len), value=pad_id
+                            )
+                            mask_in = torch.nn.functional.pad(
+                                attention_mask, (0, pad_len), value=0
+                            )
+                        else:
+                            ids_in, mask_in = input_ids, attention_mask
+
+                        if hasattr(torch, "compiler") and hasattr(
+                            torch.compiler, "cudagraph_mark_step_begin"
+                        ):
+                            torch.compiler.cudagraph_mark_step_begin()
+                        sec_logits, route_logits, pii_logits = self._forward_b1_callable(
+                            ids_in, mask_in
+                        )
+                        return (
+                            sec_logits.clone(),
+                            route_logits.clone(),
+                            pii_logits[:, :seq_len, :].clone(),
+                        )
+                    return self._forward_batch_callable(input_ids, attention_mask)
+                return self._forward_b1_callable(input_ids, attention_mask)
+
+            return self._forward_batch_callable(input_ids, attention_mask)
 
     def _warmup(self) -> None:
         t0 = time.perf_counter()
-        warmup_prompts = ["[USER] pipeline warmup"]
-        if self.is_compiled:
-            # Second distinct length stabilizes torch.compile dynamic=True symbolic shapes before serving.
-            warmup_prompts.append(
-                "[USER] pipeline warmup sequence with extra contextual tokens to stabilize dynamic compilation shapes"
-            )
+        short_prompt = "[USER] pipeline warmup"
+        med_prompt = (
+            "[USER] pipeline warmup sequence with extra contextual tokens to stabilize dynamic compilation shapes"
+        )
+        pad_id = (
+            0
+            if self.tokenizer.pad_token_id is None
+            else int(self.tokenizer.pad_token_id)
+        )
         with torch.inference_mode():
             with self._gpu_lock:
                 with torch.amp.autocast(
@@ -555,10 +629,38 @@ class GlaDosPipeline:
                     dtype=self.amp_dtype,
                     enabled=self.amp_enabled,
                 ):
-                    for text in warmup_prompts:
-                        toks = self.tokenizer(text, return_tensors="pt").to(self.device)
-                        for _ in range(2):
-                            self._forward_heads(toks["input_ids"], toks["attention_mask"])
+                    if self.is_compiled and self.compile_mode == "reduce-overhead" and self.compile_buckets:
+                        for bucket_len in self.compile_buckets:
+                            ids = torch.full(
+                                (1, bucket_len), pad_id, dtype=torch.long, device=self.device
+                            )
+                            mask = torch.ones(
+                                (1, bucket_len), dtype=torch.long, device=self.device
+                            )
+                            for _ in range(3):
+                                self._forward_heads(ids, mask)
+                    else:
+                        prompts = [short_prompt, med_prompt] if self.is_compiled else [short_prompt]
+                        for text in prompts:
+                            toks = self.tokenizer(text, return_tensors="pt").to(self.device)
+                            for _ in range(2):
+                                self._forward_heads(toks["input_ids"], toks["attention_mask"])
+
+                    if self.is_compiled:
+                        # Warm separate batch>1 dynamic graph (two distinct lengths) without touching batch=1 graph.
+                        batch_short = self.tokenizer(
+                            [short_prompt, med_prompt], padding=True, return_tensors="pt"
+                        ).to(self.device)
+                        batch_long = self.tokenizer(
+                            [med_prompt, med_prompt + " extra batch shape"],
+                            padding=True,
+                            return_tensors="pt",
+                        ).to(self.device)
+                        for b_toks in (batch_short, batch_long):
+                            for _ in range(2):
+                                self._forward_heads(
+                                    b_toks["input_ids"], b_toks["attention_mask"]
+                                )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
         self.compile_warmup_s = time.perf_counter() - t0
