@@ -64,16 +64,16 @@ def generate_eager_vs_compiled_svg(report: dict[str, Any], out_path: Path) -> No
     lines.append(_text(28, 56, f"{hw} · {n_req} curated prompts · 3 heads (Security + 5D Routing + PII NER) · Source: benchmarks/latency_report.json", 11.5, TEXT_MUTED))
 
     # Left panel: p50 / p95 / p99 grouped vertical bars
-    lines.append(f'  <rect x="24" y="74" width="470" height="312" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
+    lines.append(f'  <rect x="24" y="74" width="470" height="316" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
     lines.append(_text(42, 98, "Single-Prompt Latency Quantiles (ms, lower is better)", 13, TEXT_MAIN, "start", "600"))
 
-    # Legend
-    lines.append(f'  <rect x="275" y="88" width="10" height="10" rx="2" fill="{ACCENT_SLATE}" />')
-    lines.append(_text(290, 97, "Eager", 11, TEXT_MUTED))
-    lines.append(f'  <rect x="342" y="88" width="10" height="10" rx="2" fill="{ACCENT_ORANGE}" />')
-    lines.append(_text(357, 97, "Compiled (CUDA Graphs)", 11, TEXT_MAIN))
+    # Legend on its own row below panel title to prevent text overlap
+    lines.append(f'  <rect x="42" y="110" width="10" height="10" rx="2" fill="{ACCENT_SLATE}" />')
+    lines.append(_text(57, 119, "Eager", 11, TEXT_MUTED))
+    lines.append(f'  <rect x="110" y="110" width="10" height="10" rx="2" fill="{ACCENT_ORANGE}" />')
+    lines.append(_text(125, 119, "Compiled (CUDA Graphs)", 11, TEXT_MAIN))
 
-    chart_x, chart_y, chart_w, chart_h = 72, 118, 396, 224
+    chart_x, chart_y, chart_w, chart_h = 72, 138, 396, 206
     max_y = 75.0
     for tick in (0, 15, 30, 45, 60, 75):
         ty = chart_y + chart_h - (tick / max_y) * chart_h
@@ -107,7 +107,7 @@ def generate_eager_vs_compiled_svg(report: dict[str, Any], out_path: Path) -> No
         lines.append(_text(cx, chart_y + chart_h + 20, lbl, 12, TEXT_MAIN, "middle", "600"))
 
     # Right panel: Throughput & VRAM + Summary Callout
-    lines.append(f'  <rect x="510" y="74" width="386" height="312" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
+    lines.append(f'  <rect x="510" y="74" width="386" height="316" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
     lines.append(_text(528, 98, "Throughput, Batch Speed & VRAM Footprint", 13, TEXT_MAIN, "start", "600"))
 
     pairs = [
@@ -151,16 +151,16 @@ def generate_proxy_load_svg(report: dict[str, Any], out_path: Path) -> None:
     lines.append(_text(28, 56, f"Compiled pipeline + FastAPI + Fake OpenAI upstream (0 ms mock delay) · {hw} · {n_req} prompts/run", 11.5, TEXT_MUTED))
 
     # Left panel: Overall p50 / p95 / p99 per concurrency/stream scenario
-    lines.append(f'  <rect x="24" y="74" width="530" height="302" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
+    lines.append(f'  <rect x="24" y="74" width="530" height="306" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
     lines.append(_text(42, 98, "Client-Observed E2E Latency (ms, lower is better)", 13, TEXT_MAIN, "start", "600"))
-    lines.append(f'  <rect x="330" y="88" width="10" height="10" rx="2" fill="{ACCENT_CYAN}" />')
-    lines.append(_text(344, 97, "p50", 10.5, TEXT_MAIN))
-    lines.append(f'  <rect x="380" y="88" width="10" height="10" rx="2" fill="{ACCENT_ORANGE}" />')
-    lines.append(_text(394, 97, "p95", 10.5, TEXT_MAIN))
-    lines.append(f'  <rect x="430" y="88" width="10" height="10" rx="2" fill="{ACCENT_RED}" />')
-    lines.append(_text(444, 97, "p99", 10.5, TEXT_MAIN))
+    lines.append(f'  <rect x="42" y="110" width="10" height="10" rx="2" fill="{ACCENT_CYAN}" />')
+    lines.append(_text(57, 119, "p50", 10.5, TEXT_MAIN))
+    lines.append(f'  <rect x="96" y="110" width="10" height="10" rx="2" fill="{ACCENT_ORANGE}" />')
+    lines.append(_text(111, 119, "p95", 10.5, TEXT_MAIN))
+    lines.append(f'  <rect x="150" y="110" width="10" height="10" rx="2" fill="{ACCENT_RED}" />')
+    lines.append(_text(165, 119, "p99", 10.5, TEXT_MAIN))
 
-    cx0, cy0, cw, ch = 68, 120, 464, 206
+    cx0, cy0, cw, ch = 68, 138, 464, 188
     max_ms = 85.0
     for tick in (0, 20, 40, 60, 80):
         ty = cy0 + ch - (tick / max_ms) * ch
@@ -193,7 +193,7 @@ def generate_proxy_load_svg(report: dict[str, Any], out_path: Path) -> None:
             lines.append(_text(gx, cy0 + ch + 33, f"200 p95: {ok_p95:.1f}ms", 9.5, TEXT_MUTED, "middle"))
 
     # Right panel: RPS bars + 200/400 outcome split
-    lines.append(f'  <rect x="570" y="74" width="326" height="302" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
+    lines.append(f'  <rect x="570" y="74" width="326" height="306" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
     lines.append(_text(588, 98, "Proxy Throughput (req/s)", 13, TEXT_MAIN, "start", "600"))
 
     max_rps = 160.0
@@ -236,8 +236,8 @@ def generate_guardrail_comparison_svg(report: dict[str, Any], out_path: Path) ->
     lines.append(_text(28, 56, "Lower is better · GLaDOS runs Security + 5D Routing + PII NER in 1 pass; external models run Security/Safety only", 11.5, TEXT_MUTED))
 
     lines.append(f'  <rect x="24" y="72" width="872" height="248" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
-    bar_x0 = 265
-    bar_max_w = 465
+    bar_x0 = 278
+    bar_max_w = 448
     max_val = 215.0
 
     y = 104
@@ -254,6 +254,90 @@ def generate_guardrail_comparison_svg(report: dict[str, Any], out_path: Path) ->
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def generate_head_metrics_svg(out_path: Path) -> None:
+    """Generate a 3-panel evaluation chart for Head 1, Head 2, and Head 3 from docs reports."""
+    w, h = 920, 390
+    lines = _svg_header(w, h, "GLaDOS Per-Head Evaluation Metrics (Security, Routing, PII NER)")
+    lines.append(_text(28, 36, "Multi-Head Evaluation Metrics Across Shared mmBERT-base Pass", 17, TEXT_MAIN, "start", "700"))
+    lines.append(_text(28, 56, "Held-out & curated evaluation across Head 1 (Security), Head 2 (5D Routing), and Head 3 (11-Class PII NER)", 11.5, TEXT_MUTED))
+
+    # Panel 1: Head 1 Security (x=24..304)
+    lines.append(f'  <rect x="24" y="74" width="280" height="278" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
+    lines.append(_text(40, 98, "Head 1: Security Classifier", 13, TEXT_MAIN, "start", "600"))
+    lines.append(_text(40, 114, "3,209 test · 150 curated", 10.5, TEXT_MUTED))
+    h1_bars = [
+        ("Test Accuracy", 98.13, ACCENT_GREEN, "98.13%"),
+        ("Prompt Inj. Recall", 97.74, ACCENT_CYAN, "97.74%"),
+        ("Direct Illicit Recall", 96.11, ACCENT_CYAN, "96.11%"),
+        ("Unified Dry-Run (/1)", 97.00, ACCENT_ORANGE, "97.00%"),
+    ]
+    y = 142
+    for label, pct, col, val_str in h1_bars:
+        lines.append(_text(40, y, label, 11, TEXT_MUTED))
+        bw = (pct / 100.0) * 188
+        lines.append(f'  <rect x="40" y="{y + 6}" width="188" height="12" rx="3" fill="{BG_CARD}" />')
+        lines.append(f'  <rect x="40" y="{y + 6}" width="{bw:.1f}" height="12" rx="3" fill="{col}" />')
+        lines.append(_text(236, y + 16, val_str, 10.5, TEXT_MAIN, "start", "700"))
+        y += 40
+    lines.append(f'  <rect x="40" y="306" width="248" height="32" rx="6" fill="{BG_CARD}" stroke="{BORDER}" />')
+    lines.append(_text(164, 326, "Benign FPR: 0.47% test · 1.43% /1", 10.5, ACCENT_GOLD, "middle", "600"))
+
+    # Panel 2: Head 2 5D Router (x=320..600)
+    lines.append(f'  <rect x="320" y="74" width="280" height="278" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
+    lines.append(_text(336, 98, "Head 2: 5D Complexity Router", 13, TEXT_MAIN, "start", "600"))
+    lines.append(_text(336, 114, "Pearson r per axis (2,800 test)", 10.5, TEXT_MUTED))
+    h2_bars = [
+        ("domain_knowledge", 0.9373, ACCENT_ORANGE),
+        ("creativity_scope", 0.9358, ACCENT_ORANGE),
+        ("reasoning", 0.9276, ACCENT_ORANGE),
+        ("constraint_ct", 0.8660, ACCENT_CYAN),
+        ("contextual_knowl.", 0.6823, ACCENT_SLATE),
+    ]
+    y = 140
+    for label, r_val, col in h2_bars:
+        lines.append(_text(336, y, label, 10.5, TEXT_MUTED))
+        bw = r_val * 188
+        lines.append(f'  <rect x="336" y="{y + 5}" width="188" height="10" rx="3" fill="{BG_CARD}" />')
+        lines.append(f'  <rect x="336" y="{y + 5}" width="{bw:.1f}" height="10" rx="3" fill="{col}" />')
+        lines.append(_text(532, y + 14, f"r={r_val:.3f}", 10, TEXT_MAIN, "start", "700"))
+        y += 32
+    lines.append(f'  <rect x="336" y="306" width="248" height="32" rx="6" fill="{BG_CARD}" stroke="{BORDER}" />')
+    lines.append(_text(460, 326, "Mean r=0.870 · MAE=0.071 · 81.6% /2", 10.5, ACCENT_GOLD, "middle", "600"))
+
+    # Panel 3: Head 3 PII NER (x=616..896)
+    lines.append(f'  <rect x="616" y="74" width="280" height="278" rx="10" fill="{BG_PANEL}" stroke="{BORDER}" />')
+    lines.append(_text(632, 98, "Head 3: PII & Secret NER", 13, TEXT_MAIN, "start", "600"))
+    lines.append(_text(632, 114, "Strict IOB2 Entity F1 (3,900 test)", 10.5, TEXT_MUTED))
+    h3_bars = [
+        ("EMAIL", 0.9577, ACCENT_GREEN),
+        ("PHONE", 0.9410, ACCENT_GREEN),
+        ("DOB", 0.9341, ACCENT_GREEN),
+        ("IP_ADDRESS", 0.9249, ACCENT_CYAN),
+        ("ADDRESS", 0.9243, ACCENT_CYAN),
+        ("PERSON", 0.9208, ACCENT_CYAN),
+        ("CREDIT_CARD", 0.8888, ACCENT_ORANGE),
+        ("GOV_ID", 0.8658, ACCENT_ORANGE),
+        ("FINANCIAL_ID", 0.7718, ACCENT_SLATE),
+        ("PASSWORD", 0.7526, ACCENT_SLATE),
+        ("API_KEY", 0.6617, ACCENT_RED),
+    ]
+    y = 130
+    for label, f1, col in h3_bars:
+        lines.append(_text(632, y + 7, label, 9.5, TEXT_MUTED))
+        bx0 = 720
+        bw = f1 * 124
+        lines.append(f'  <rect x="{bx0}" y="{y}" width="124" height="8" rx="2" fill="{BG_CARD}" />')
+        lines.append(f'  <rect x="{bx0}" y="{y}" width="{bw:.1f}" height="8" rx="2" fill="{col}" />')
+        lines.append(_text(852, y + 7, f"{f1:.3f}", 9.5, TEXT_MAIN, "start", "700"))
+        y += 15.5
+    lines.append(f'  <rect x="632" y="306" width="248" height="32" rx="6" fill="{BG_CARD}" stroke="{BORDER}" />')
+    lines.append(_text(756, 326, "Micro F1=0.899 · Macro=0.868 · 6.35% FPR", 10, ACCENT_GOLD, "middle", "600"))
+
+    lines.append(_text(28, 374, "Detailed breakdowns: docs/HEAD1_SECURITY.md · docs/HEAD2_ROUTING.md · docs/HEAD3_PII.md · docs/DATASETS.md", 10.5, TEXT_MUTED))
+    lines.append("</svg>")
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate SVG latency charts from latency_report.json")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
@@ -266,11 +350,13 @@ def main() -> None:
     p1 = args.out_dir / "latency_eager_vs_compiled.svg"
     p2 = args.out_dir / "proxy_load_benchmarks.svg"
     p3 = args.out_dir / "guardrail_comparison.svg"
+    p4 = args.out_dir / "head_metrics.svg"
 
     generate_eager_vs_compiled_svg(report, p1)
     generate_proxy_load_svg(report, p2)
     generate_guardrail_comparison_svg(report, p3)
-    print(f"Generated:\n- {p1}\n- {p2}\n- {p3}")
+    generate_head_metrics_svg(p4)
+    print(f"Generated:\n- {p1}\n- {p2}\n- {p3}\n- {p4}")
 
 
 if __name__ == "__main__":

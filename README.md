@@ -153,6 +153,22 @@ Measured against [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) (0.0
 
 ---
 
+## Per-Head Evaluation Metrics
+
+GLaDOS executes all three modular heads in a single frozen-backbone pass with zero cross-head drift. Full training iterations, dataset splits ([docs/DATASETS.md](docs/DATASETS.md)), and per-category breakdowns live in each head's dedicated report:
+
+<p align="center">
+  <img src="img/head_metrics.svg" alt="GLaDOS Per-Head Evaluation Metrics" width="900" />
+</p>
+
+| Head | Task & Architecture | Held-Out Test & Curated Metrics | Detailed Report |
+| :--- | :--- | :--- | :--- |
+| **Head 1 — Security** | 2-class prompt injection & illicit detector (`768 → 256 → 2`) | **98.13%** Acc · **0.9806** Macro F1 · **0.47%** FPR (`n=3,209`); **97.0%** on `/1` dry-run | [HEAD1_SECURITY.md](docs/HEAD1_SECURITY.md) |
+| **Head 2 — 5D Router** | 5D continuous complexity MLP (`768 → 256 → 5`) + NumPy `ModelRouter` | **0.0713** MAE · **0.8698** Mean Pearson `r` (`n=2,800`); **81.6%** tier match (`/2`); **0.01 ms** route | [HEAD2_ROUTING.md](docs/HEAD2_ROUTING.md) |
+| **Head 3 — PII NER** | 7-layer `ScalarMix` + 2-layer `Conv1d` 12-class IO + `PIIValidator` | **0.8990** Micro F1 · **0.8676** Macro F1 · **6.35%** Clean-Neg FPR (`n=3,900`, 11 types) | [HEAD3_PII.md](docs/HEAD3_PII.md) |
+
+---
+
 ## Repository Structure
 
 ```text
