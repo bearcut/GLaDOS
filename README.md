@@ -77,6 +77,10 @@ All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** 
 
 ### 1. GLaDOS vs. Published Guardrails
 
+<p align="center">
+  <img src="img/guardrail_comparison.svg" alt="Per-Request Guardrail Latency: GLaDOS vs Published Baselines" width="900" />
+</p>
+
 | Model | Tasks per Pass | Setup | Latency | Source |
 | :--- | :--- | :--- | :---: | :--- |
 | **GLaDOS (Compiled CUDA Graphs)** | Security + 5D Routing + PII NER | RTX 5070 Laptop (b=1) | **3.00 ms** p50 | [latency_report.json](benchmarks/latency_report.json) |
@@ -88,6 +92,10 @@ All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** 
 > External latencies reflect published A100 security-only benchmarks; GLaDOS numbers are measured on RTX 5070 Laptop GPU running all three heads in a single pass.
 
 ### 2. In-Process Engine: Eager vs. Compiled (`torch.compile`)
+
+<p align="center">
+  <img src="img/latency_eager_vs_compiled.svg" alt="GLaDOS Engine Eager vs Compiled Latency and Throughput" width="900" />
+</p>
 
 | Mode | p50 / p95 / p99 (b=1) | b=1 RPS | b=32 Throughput | Warmup | Peak VRAM | Source |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -119,6 +127,10 @@ All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** 
 ### 3. End-to-End Proxy Load Test (`src/proxy/server.py` → Fake OpenAI Upstream)
 
 Measured against [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) (0.0 ms artificial delay, 6 SSE chunks when `stream=true`, `TCP_NODELAY` enabled). Per 300-request pass: 285 forwarded (`HTTP 200`, 1,160 total upstream requests), 15 blocked (`HTTP 400`), 0 errors.
+
+<p align="center">
+  <img src="img/proxy_load_benchmarks.svg" alt="End-to-End Proxy Load Test Latency Quantiles and Throughput" width="900" />
+</p>
 
 | Scenario | Duration | RPS | Overall p50 | Overall p95 | Overall p99 | Source |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
