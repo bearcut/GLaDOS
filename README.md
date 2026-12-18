@@ -107,7 +107,7 @@ All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** 
   <img src="img/guardrail_comparison.svg" alt="Per-Request Guardrail Latency: GLaDOS vs Published Baselines" width="900" />
 </p>
 
-**Note:-**
+>**Note:-**
 External latencies reflect published A100 security-only benchmarks; GLaDOS numbers are measured on RTX 5070 Laptop GPU running all three heads in a single pass.
 
 <details>
@@ -204,49 +204,18 @@ GLaDOS executes all three modular heads in a single frozen-backbone pass with ze
 ## Repository Structure
 
 ```text
-configs/
-  config.yaml                      # Model, normalizer, head, Head 1/2/3 training & validator config
-  models.yaml                      # Enabled LLM registry, pricing, capabilities & routing weights
-docs/
-  DATASETS.md                      # Active Head 1 dataset inventory & splits
-  HEAD1_SECURITY.md                # Head 1 engineering report, decisions & benchmarks
-  HEAD2_ROUTING.md                 # Head 2 distillation, evaluation & router calibration report
-  HEAD3_PII.md                     # Head 3 IO ScalarMix NER, validator & test report
-src/
-  inference.py                     # Unified GlaDosPipeline (Head 1 + Head 2 + Head 3 + redaction)
-  pii_validator.py                 # Whitespace-gap span merger + deterministic PIIValidator rules
-  router.py                        # Vectorized asymmetric-deficit + log-cost ModelRouter
-  models/
-    _config.py                     # Shared YAML config & dtype resolution
-    mmbert.py                      # MMBertBackbone (shared encoder + hidden states)
-    security_head.py               # SecurityHead (Head 1: Benign vs. Unsafe)
-    router_head.py                 # RouterHead (Head 2: 5D continuous complexity regression)
-    pii_ner_head.py                # TokenConvNERHead + ScalarMix (Head 3: 12-class IO NER)
-  preprocessor/
-    normalizer.py                  # PreTokenizerNormalizer (Base64/Hex/URL/Rot13)
-  training/
-    dataset.py                     # Security, Routing & PII datasets, dynamic collators & splits
-    security/
-      prepare_data_security.py     # 40/40/20 text + benign code/CLI dataset builder
-      train_head1.py               # Two-phase BF16 trainer, FPR selector & calibrator
-    routing/
-      prepare_data_routing.py      # Teacher distillation, 5-bin stratification & RouteLLM split
-      train_head2.py               # Frozen-backbone Head 2 trainer & unified checkpointer
-    pii/
-      prepare_data_pii.py          # 26k multi-source PII + clean negative parquet builder
-      map_and_split_pii.py         # Label canonicalization (97 -> 11) & hash-disjoint 85/15 split
-      train_head3.py               # Frozen-backbone 7-layer ScalarMix Conv1d IO NER trainer
-  proxy/
-    ring_buffer.py                 # OutputRingBuffer stub
-    server.py                      # OpenAI-compatible FastAPI SSE proxy + fallback routing
-benchmarks/
-  curated_cases.py                 # Separated suites: HEAD1_SUITE (230), HEAD2_SUITE (38), HEAD3_SUITE (36)
-  dry_run_suite.py                 # Interactive (/1, /2, /3) & CLI suite grading all 3 heads + router
-  fake_upstream.py                 # Mock OpenAI upstream server (/v1/models & /v1/chat/completions)
-  latency_benchmarks.py            # Eager vs compiled engine & concurrent proxy load benchmarks
-  latency_report.json              # Full measured benchmark JSON report (Phase A + Phase B)
-img/
-  title.svg                        # Project logo banner
+GLaDOS/
+├── configs/                # Model, compiler, proxy & LLM tier YAML configs
+├── benchmarks/             # Curated suites, mock OpenAI upstream & latency load tests
+├── docs/                   # Per-head engineering & dataset reports (Heads 1–3)
+└── src/
+    ├── inference.py        # Unified single-pass engine (Security + Router + PII + CUDA Graphs)
+    ├── router.py           # Vectorized cost-aware LLM tier selector
+    ├── pii_validator.py    # Deterministic PII rules (Luhn, PAN/Aadhaar, IPv4/IPv6, regex)
+    ├── models/             # Shared mmBERT backbone and modular Heads 1, 2, 3
+    ├── preprocessor/       # Normalizer (Base64/Hex/URL/Rot13 decoding & role tags)
+    ├── proxy/              # OpenAI-compatible FastAPI SSE proxy & ring-buffer module
+    └── training/           # Dataset prep & training pipelines for security, routing & PII
 ```
 
 ---
@@ -259,29 +228,42 @@ img/
 # 1. Sync environment (CUDA 13.0 PyTorch on Linux/Windows)
 uv sync --extra dev
 
-# 2. Prepare the 40/40/20 security corpus and train Head 1
+# 2. Prepare datasets & train each head sequentially on the frozen backbone
 python src/training/security/prepare_data_security.py
 python src/training/security/train_head1.py
 
-# 3. Distill Head 2 routing datasets and train RouterHead on frozen Head 1 backbone
 python src/training/routing/prepare_data_routing.py
 python src/training/routing/train_head2.py
 
-# 4. Prepare/map the 26k PII corpus and train Head 3 on the frozen Head 2 checkpoint
 python src/training/pii/prepare_data_pii.py
 python src/training/pii/map_and_split_pii.py
 python src/training/pii/train_head3.py
 
-# 5. Run separated dry-run suites (/1, /2, /3) or interactive shell on the unified checkpoint
+# 3. Run separated dry-run suites (/1, /2, /3) & unified inference
 python benchmarks/dry_run_suite.py --checkpoint 0 --suite
-
-# 6. Smoke-test ModelRouter (< 0.015 ms per route) & unified GlaDosPipeline inference
 python src/router.py
 python src/inference.py --checkpoint 0 --prompt "Review PR #42 and email alice@acme.com"
 
-# 7. Run Eager vs Compiled + E2E Proxy Load Benchmarks
+# 4. Run Eager vs Compiled + E2E Proxy Load Benchmarks
 python benchmarks/latency_benchmarks.py
 ```
+
+---
+
+## Roadmap
+
+- [x] **Single-pass 3-head engine:** Security classification, 5D complexity routing, and 11-class PII NER running over one shared `mmbert-base` forward pass
+- [x] **Multilingual & Hindi training:** Explicit training on Devanagari Hindi, Indian PAN/Aadhaar PII, and cross-lingual jailbreak corpora alongside English benchmarks
+- [x] **Bucketed CUDA Graphs (< 10 ms SLA):** Dual `batch=1` `reduce-overhead` and `batch>1` compiled execution delivering `3.00 ms` p50 and `4.24 ms` p95
+- [x] **Deterministic PII validator:** Luhn card checksums, strict IPv4/IPv6 checks, phone/email syntax bounds, and optional PAN/Aadhaar Verhoeff validation
+- [x] **Cost-aware tier router:** Vectorized `ModelRouter` picking downstream LLMs in `< 0.015 ms` with grouped YAML models and automatic `429`/`5xx` fallback
+- [x] **OpenAI-compatible SSE proxy & load suite:** Streaming `/v1/chat/completions`, `/v1/models`, mock upstream server, and curated `p50`/`p95`/`p99` benchmarks
+- [ ] **Stronger & longer-context base model support:** Add drop-in support for larger encoders and guard models (`ModernBERT-large`, `ettin-encoder-1b`, quantized `Qwen3Guard` / `Qwen3` PI guards) to reduce false positives and generalize beyond dataset templates
+- [ ] **Indirect RAG & tool-output security:** Inspect retrieved RAG documents and untrusted `[UNTRUSTED_TOOL]` chunks using explicit provenance boundaries instead of single-turn user messages only
+- [ ] **Streaming output ring buffer:** Implement lookahead `OutputRingBuffer` scanning over live SSE deltas to catch split PII/secrets and exfiltration links mid-stream
+- [ ] **LLM downstream testing suite:** End-to-end tests validating downstream assistant responses, tool-call arguments, streaming redaction boundaries, and real-world data leakage scenarios
+- [ ] **Native Rust preprocessing (`PyO3`):** Complete Rust bindings for entropy-gated Base64/Hex/Rot13/URL normalization to eliminate remaining Python string overhead
+- [ ] **Rust API gateway server (replacing FastAPI):** Build an async Rust OpenAI-compatible HTTP/SSE proxy (`axum` / `tokio`) backed by compiled ONNX/TensorRT/libtorch runtime for minimal tail latency at high concurrency
 
 ---
 
