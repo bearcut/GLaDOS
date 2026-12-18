@@ -5,12 +5,14 @@ import json
 import logging
 from os import environ
 from pathlib import Path
+import socket
 import sys
 from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from openai import APIError, AsyncOpenAI
+import httpx2
+from openai import APIError, AsyncOpenAI, DefaultAsyncHttpxClient
 from pydantic import BaseModel, ConfigDict, Field
 import uvicorn
 import yaml
@@ -73,8 +75,23 @@ upstream_client = AsyncOpenAI(
     base_url=UPSTREAM_BASE_URL,
     max_retries=int(proxy_cfg.get("max_retries", 1)),
     timeout=float(proxy_cfg.get("timeout_seconds", 60.0)),
+    http_client=DefaultAsyncHttpxClient(
+        transport=httpx2.AsyncHTTPTransport(
+            socket_options=[(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
+        )
+    ),
 )
 gemini_client = upstream_client  # Backwards-compatible alias
+
+
+def configure_upstream(base_url: str | None = None, api_key: str | None = None) -> None:
+    """Update upstream OpenAI-compatible endpoint URL and/or API key at runtime."""
+    global UPSTREAM_BASE_URL
+    if base_url is not None:
+        UPSTREAM_BASE_URL = str(base_url)
+        upstream_client.base_url = UPSTREAM_BASE_URL
+    if api_key is not None:
+        upstream_client.api_key = str(api_key)
 logger = logging.getLogger("uvicorn.error")
 RETRYABLE_UPSTREAM_STATUSES = {429, 500, 502, 503, 504}
 
