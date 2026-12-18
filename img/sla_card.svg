@@ -1,74 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 218" width="920" height="218" role="img" aria-label="GLaDOS SLA, Backbone, Architecture, and Performance Summary">
-  <defs>
-    <linearGradient id="portal-bridge" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#00A8FF" stop-opacity="0.85" />
-      <stop offset="50%" stop-color="#30363D" stop-opacity="0.55" />
-      <stop offset="100%" stop-color="#FF7B00" stop-opacity="0.85" />
-    </linearGradient>
-    <linearGradient id="cube-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0B1018" />
-      <stop offset="50%" stop-color="#0E131C" />
-      <stop offset="100%" stop-color="#11161F" />
-    </linearGradient>
-  </defs>
-  <rect x="6" y="6" width="908" height="206" rx="16" fill="url(#cube-bg)" stroke="#232E3F" stroke-width="1.5" />
-  <line x1="460.0" y1="6" x2="460.0" y2="212" stroke="#192230" stroke-width="2" />
-  <line x1="6" y1="109.0" x2="914" y2="109.0" stroke="#192230" stroke-width="2" />
-  <path d="M 14 48 L 14 20 L 20 14 L 48 14 L 48 22 L 24 22 L 22 24 L 22 48 Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />
-  <path d="M 14 42 L 14 20 L 20 14 L 42 14" fill="none" stroke="#00A8FF" stroke-width="1.6" stroke-opacity="0.7" />
-  <path d="M 906 48 L 906 20 L 900 14 L 872 14 L 872 22 L 896 22 L 898 24 L 898 48 Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />
-  <path d="M 906 42 L 906 20 L 900 14 L 878 14" fill="none" stroke="#FF7B00" stroke-width="1.6" stroke-opacity="0.7" />
-  <path d="M 14 170 L 14 198 L 20 204 L 48 204 L 48 196 L 24 196 L 22 194 L 22 170 Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />
-  <path d="M 14 176 L 14 198 L 20 204 L 42 204" fill="none" stroke="#00A8FF" stroke-width="1.6" stroke-opacity="0.7" />
-  <path d="M 906 170 L 906 198 L 900 204 L 872 204 L 872 196 L 896 196 L 898 194 L 898 170 Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />
-  <path d="M 906 176 L 906 198 L 900 204 L 878 204" fill="none" stroke="#FF7B00" stroke-width="1.6" stroke-opacity="0.7" />
-  <ellipse cx="44" cy="31" rx="8" ry="12" fill="none" stroke="#00A8FF" stroke-width="2" />
-  <ellipse cx="876" cy="31" rx="8" ry="12" fill="none" stroke="#FF7B00" stroke-width="2" />
-  <line x1="60" y1="31" x2="860" y2="31" stroke="url(#portal-bridge)" stroke-width="1.5" />
-  <rect x="292" y="19" width="336" height="23" rx="11.5" fill="#131B26" stroke="#283548" stroke-width="1" />
-  <text x="460.0" y="34.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#9FB0C7" text-anchor="middle">SINGLE-PASS GATEWAY · RTX 5070 LAPTOP GPU · BF16</text>
-  <rect x="32" y="54" width="202" height="140" rx="10" fill="#131A24" stroke="#253143" stroke-width="1.2" />
-  <path d="M 34 72 L 34 62 L 40 56 L 50 56" fill="none" stroke="#00A8FF" stroke-width="1.5" stroke-opacity="0.65" />
-  <path d="M 232 176 L 232 186 L 226 192 L 216 192" fill="none" stroke="#00A8FF" stroke-width="1.5" stroke-opacity="0.65" />
-  <circle cx="133.0" cy="87" r="17" fill="#0D141F" stroke="#243247" stroke-width="3" />
-  <path d="M 119.0 96 A 17 17 0 1 1 145.0 99" fill="none" stroke="#00A8FF" stroke-width="3" stroke-linecap="round" />
-  <line x1="133.0" y1="87" x2="142.0" y2="78" stroke="#FDBE12" stroke-width="2" stroke-linecap="round" />
-  <circle cx="133.0" cy="87" r="2.5" fill="#F0F6FC" />
-  <text x="133.0" y="126.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#8B949E" text-anchor="middle">TARGET SLA (&lt; 10 MS)</text>
-  <text x="133.0" y="152.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#38BDF8" text-anchor="middle">3.00 ms p50</text>
-  <text x="133.0" y="174.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#34D399" text-anchor="middle">4.24 ms p95 · Single Pass</text>
-  <rect x="250" y="54" width="202" height="140" rx="10" fill="#131A24" stroke="#253143" stroke-width="1.2" />
-  <path d="M 252 72 L 252 62 L 258 56 L 268 56" fill="none" stroke="#38BDF8" stroke-width="1.5" stroke-opacity="0.65" />
-  <path d="M 450 176 L 450 186 L 444 192 L 434 192" fill="none" stroke="#38BDF8" stroke-width="1.5" stroke-opacity="0.65" />
-  <circle cx="351.0" cy="87" r="16" fill="#0D141F" stroke="#38BDF8" stroke-width="1.6" />
-  <ellipse cx="351.0" cy="87" rx="7" ry="16" fill="none" stroke="#38BDF8" stroke-width="1.1" stroke-opacity="0.85" />
-  <line x1="336.0" y1="87" x2="366.0" y2="87" stroke="#38BDF8" stroke-width="1.1" stroke-opacity="0.85" />
-  <line x1="338.0" y1="80" x2="364.0" y2="80" stroke="#38BDF8" stroke-width="0.9" stroke-opacity="0.6" />
-  <line x1="338.0" y1="94" x2="364.0" y2="94" stroke="#38BDF8" stroke-width="0.9" stroke-opacity="0.6" />
-  <text x="351.0" y="126.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#8B949E" text-anchor="middle">BACKBONE MODEL</text>
-  <text x="351.0" y="152.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#F0F6FC" text-anchor="middle">mmBERT-base</text>
-  <text x="351.0" y="174.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#94A3B8" text-anchor="middle">Native Multilingual + Hindi</text>
-  <rect x="468" y="54" width="202" height="140" rx="10" fill="#131A24" stroke="#253143" stroke-width="1.2" />
-  <path d="M 470 72 L 470 62 L 476 56 L 486 56" fill="none" stroke="#FDBE12" stroke-width="1.5" stroke-opacity="0.65" />
-  <path d="M 668 176 L 668 186 L 662 192 L 652 192" fill="none" stroke="#FDBE12" stroke-width="1.5" stroke-opacity="0.65" />
-  <rect x="543.0" y="80" width="14" height="14" rx="3" fill="#1C2738" stroke="#00A8FF" stroke-width="1.4" />
-  <path d="M 557.0 87 C 567.0 87, 571.0 73, 583.0 73" fill="none" stroke="#38BDF8" stroke-width="1.5" />
-  <line x1="557.0" y1="87" x2="583.0" y2="87" stroke="#FDBE12" stroke-width="1.5" />
-  <path d="M 557.0 87 C 567.0 87, 571.0 101, 583.0 101" fill="none" stroke="#FF7B00" stroke-width="1.5" />
-  <circle cx="587.0" cy="73" r="4.5" fill="#38BDF8" />
-  <circle cx="587.0" cy="87" r="4.5" fill="#FDBE12" />
-  <circle cx="587.0" cy="101" r="4.5" fill="#FF7B00" />
-  <text x="569.0" y="126.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#8B949E" text-anchor="middle">ARCHITECTURE</text>
-  <text x="569.0" y="152.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#FDBE12" text-anchor="middle">1 Pass · 3 Heads</text>
-  <text x="569.0" y="174.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#94A3B8" text-anchor="middle">torch.compile CUDA Graphs</text>
-  <rect x="686" y="54" width="202" height="140" rx="10" fill="#131A24" stroke="#253143" stroke-width="1.2" />
-  <path d="M 688 72 L 688 62 L 694 56 L 704 56" fill="none" stroke="#FF7B00" stroke-width="1.5" stroke-opacity="0.65" />
-  <path d="M 886 176 L 886 186 L 880 192 L 870 192" fill="none" stroke="#FF7B00" stroke-width="1.5" stroke-opacity="0.65" />
-  <rect x="769.0" y="93" width="6" height="10" rx="1.5" fill="#00A8FF" />
-  <rect x="779.0" y="86" width="6" height="17" rx="1.5" fill="#7DD3FC" />
-  <rect x="789.0" y="79" width="6" height="24" rx="1.5" fill="#FDBE12" />
-  <rect x="799.0" y="71" width="6" height="32" rx="1.5" fill="#FF7B00" />
-  <text x="787.0" y="126.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#8B949E" text-anchor="middle">COMPILED FOOTPRINT</text>
-  <text x="787.0" y="152.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#FF7B00" text-anchor="middle">299.7 req/s</text>
-  <text x="787.0" y="174.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#94A3B8" text-anchor="middle">796.3 MB · 1.08 ms/p (b=32)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 156" width="920" height="156" role="img" aria-label="GLaDOS SLA, Backbone, Architecture, and Performance Summary">
+  <rect x="12" y="12" width="896" height="132" rx="10" fill="#0D1117" stroke="#232E3F" stroke-width="1.4" />
+  <rect x="438" y="8" width="44" height="7" rx="2" fill="#18212F" stroke="#2D3D54" stroke-width="1" />
+  <rect x="438" y="141" width="44" height="7" rx="2" fill="#18212F" stroke="#2D3D54" stroke-width="1" />
+  <g transform="translate(0,0) scale(1,1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#00A8FF" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g transform="translate(920,0) scale(-1,1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#FF7B00" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g transform="translate(0,156) scale(1,-1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#00A8FF" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g transform="translate(920,156) scale(-1,-1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#FF7B00" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <rect x="34" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
+  <text x="134.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">TARGET SLA</text>
+  <text x="134.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#38BDF8" text-anchor="middle">3.00 ms p50</text>
+  <text x="134.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">4.24 ms p95 · &lt; 10 ms OK</text>
+  <rect x="251" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
+  <text x="351.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">BACKBONE</text>
+  <text x="351.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#F0F6FC" text-anchor="middle">mmBERT-base</text>
+  <text x="351.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">Multilingual + Hindi (BF16)</text>
+  <rect x="469" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
+  <text x="569.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">ARCHITECTURE</text>
+  <text x="569.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#F0F6FC" text-anchor="middle">1 Pass · 3 Heads</text>
+  <text x="569.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">torch.compile CUDA Graphs</text>
+  <rect x="686" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
+  <text x="786.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">THROUGHPUT</text>
+  <text x="786.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#FF7B00" text-anchor="middle">299.7 req/s</text>
+  <text x="786.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">796.3 MB · 1.08 ms/p (b=32)</text>
 </svg>

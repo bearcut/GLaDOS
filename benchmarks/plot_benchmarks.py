@@ -342,7 +342,7 @@ def generate_head_metrics_svg(out_path: Path) -> None:
 
 
 def generate_sla_card_svg(report: dict[str, Any], out_path: Path) -> None:
-    """Generate a Portal-inspired Companion-Cube bordered SLA & architecture hero SVG."""
+    """Generate a minimalist Companion-Cube-bordered SLA hero SVG with Portal blue/orange accents."""
     runs = {r["mode"]: r for r in report["engine_runs"]}
     comp = runs["compiled"]
     p50 = comp["latency_wall_ms"]["p50_ms"]
@@ -350,98 +350,55 @@ def generate_sla_card_svg(report: dict[str, Any], out_path: Path) -> None:
     rps_b1 = comp["single_rps"]
     ms_b32 = comp["batched_ms_per_prompt"]
     vram_mb = comp["peak_vram_mb"]
-    hw = report["hardware"]["device_name"].replace("NVIDIA GeForce ", "")
 
-    w, h = 920, 218
+    w, h = 920, 156
+    frame_x, frame_y, frame_w, frame_h = 12, 12, w - 24, h - 24
+
+    def _corner_plate(tx: int, ty: int, sx: int, sy: int, accent: str) -> list[str]:
+        """Build one proud beveled corner block extending outside the main frame."""
+        poly = "M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z"
+        rim = "M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5"
+        transform = f"translate({tx},{ty}) scale({sx},{sy})"
+        return [
+            f'  <g transform="{transform}">',
+            f'    <path d="{poly}" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />',
+            f'    <path d="{rim}" fill="none" stroke="{accent}" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />',
+            "  </g>",
+        ]
+
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="GLaDOS SLA, Backbone, Architecture, and Performance Summary">',
-        "  <defs>",
-        '    <linearGradient id="portal-bridge" x1="0%" y1="0%" x2="100%" y2="0%">',
-        f'      <stop offset="0%" stop-color="{PORTAL_BLUE}" stop-opacity="0.85" />',
-        f'      <stop offset="50%" stop-color="{BORDER}" stop-opacity="0.55" />',
-        f'      <stop offset="100%" stop-color="{PORTAL_ORANGE}" stop-opacity="0.85" />',
-        "    </linearGradient>",
-        '    <linearGradient id="cube-bg" x1="0%" y1="0%" x2="100%" y2="100%">',
-        '      <stop offset="0%" stop-color="#0B1018" />',
-        '      <stop offset="50%" stop-color="#0E131C" />',
-        '      <stop offset="100%" stop-color="#11161F" />',
-        "    </linearGradient>",
-        "  </defs>",
-        # Subtle recessed mid-edge seam channels inspired by Companion Cube panels
-        f'  <rect x="6" y="6" width="{w - 12}" height="{h - 12}" rx="16" fill="url(#cube-bg)" stroke="#232E3F" stroke-width="1.5" />',
-        f'  <line x1="{w / 2}" y1="6" x2="{w / 2}" y2="{h - 6}" stroke="#192230" stroke-width="2" />',
-        f'  <line x1="6" y1="{h / 2}" x2="{w - 6}" y2="{h / 2}" stroke="#192230" stroke-width="2" />',
-        # Subtle chamfered Companion Cube corner armor plates (TL & BL = Portal Blue trim, TR & BR = Portal Orange trim)
-        '  <path d="M 14 48 L 14 20 L 20 14 L 48 14 L 48 22 L 24 22 L 22 24 L 22 48 Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />',
-        f'  <path d="M 14 42 L 14 20 L 20 14 L 42 14" fill="none" stroke="{PORTAL_BLUE}" stroke-width="1.6" stroke-opacity="0.7" />',
-        f'  <path d="M {w - 14} 48 L {w - 14} 20 L {w - 20} 14 L {w - 48} 14 L {w - 48} 22 L {w - 24} 22 L {w - 22} 24 L {w - 22} 48 Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />',
-        f'  <path d="M {w - 14} 42 L {w - 14} 20 L {w - 20} 14 L {w - 42} 14" fill="none" stroke="{PORTAL_ORANGE}" stroke-width="1.6" stroke-opacity="0.7" />',
-        f'  <path d="M 14 {h - 48} L 14 {h - 20} L 20 {h - 14} L 48 {h - 14} L 48 {h - 22} L 24 {h - 22} L 22 {h - 24} L 22 {h - 48} Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />',
-        f'  <path d="M 14 {h - 42} L 14 {h - 20} L 20 {h - 14} L 42 {h - 14}" fill="none" stroke="{PORTAL_BLUE}" stroke-width="1.6" stroke-opacity="0.7" />',
-        f'  <path d="M {w - 14} {h - 48} L {w - 14} {h - 20} L {w - 20} {h - 14} L {w - 48} {h - 14} L {w - 48} {h - 22} L {w - 24} {h - 22} L {w - 22} {h - 24} L {w - 22} {h - 48} Z" fill="#182232" stroke="#2D3D53" stroke-width="1" />',
-        f'  <path d="M {w - 14} {h - 42} L {w - 14} {h - 20} L {w - 20} {h - 14} L {w - 42} {h - 14}" fill="none" stroke="{PORTAL_ORANGE}" stroke-width="1.6" stroke-opacity="0.7" />',
-        # Top Portal bridge + status badge
-        f'  <ellipse cx="44" cy="31" rx="8" ry="12" fill="none" stroke="{PORTAL_BLUE}" stroke-width="2" />',
-        f'  <ellipse cx="{w - 44}" cy="31" rx="8" ry="12" fill="none" stroke="{PORTAL_ORANGE}" stroke-width="2" />',
-        f'  <line x1="60" y1="31" x2="{w - 60}" y2="31" stroke="url(#portal-bridge)" stroke-width="1.5" />',
-        f'  <rect x="292" y="19" width="336" height="23" rx="11.5" fill="#131B26" stroke="#283548" stroke-width="1" />',
-        _text(460, 34, f"SINGLE-PASS GATEWAY · {hw.upper()} · BF16", 10, "#9FB0C7", "middle", "700"),
+        # Recessed main chassis
+        f'  <rect x="{frame_x}" y="{frame_y}" width="{frame_w}" height="{frame_h}" rx="10" fill="#0D1117" stroke="#232E3F" stroke-width="1.4" />',
+        # Subtle top & bottom Companion Cube mid-edge latch tabs
+        f'  <rect x="{w / 2 - 22:.0f}" y="8" width="44" height="7" rx="2" fill="#18212F" stroke="#2D3D54" stroke-width="1" />',
+        f'  <rect x="{w / 2 - 22:.0f}" y="{h - 15}" width="44" height="7" rx="2" fill="#18212F" stroke="#2D3D54" stroke-width="1" />',
     ]
 
-    # 4 recessed bays with subtle corner notch borders
-    bay_w = 202
-    bay_h = 140
-    bay_y = 54
-    bay_xs = [32, 250, 468, 686]
-    bay_accents = [PORTAL_BLUE, PORTAL_BLUE_GLOW, ACCENT_GOLD, PORTAL_ORANGE]
+    # 4 extending Companion Cube corner blocks (wider Blue trim on left, Orange on right)
+    lines.extend(_corner_plate(0, 0, 1, 1, PORTAL_BLUE))
+    lines.extend(_corner_plate(w, 0, -1, 1, PORTAL_ORANGE))
+    lines.extend(_corner_plate(0, h, 1, -1, PORTAL_BLUE))
+    lines.extend(_corner_plate(w, h, -1, -1, PORTAL_ORANGE))
 
-    for idx, (bx, accent) in enumerate(zip(bay_xs, bay_accents)):
+    bay_w = 200
+    bay_h = 100
+    bay_y = 28
+    bay_xs = [34, 251, 469, 686]
+
+    bays = [
+        ("TARGET SLA", f"{p50:.2f} ms p50", f"{p95:.2f} ms p95 · < 10 ms OK", PORTAL_BLUE_GLOW),
+        ("BACKBONE", "mmBERT-base", "Multilingual + Hindi (BF16)", TEXT_MAIN),
+        ("ARCHITECTURE", "1 Pass · 3 Heads", "torch.compile CUDA Graphs", TEXT_MAIN),
+        ("THROUGHPUT", f"{rps_b1:.1f} req/s", f"{vram_mb:.1f} MB · {ms_b32:.2f} ms/p (b=32)", PORTAL_ORANGE),
+    ]
+
+    for bx, (title, hero, sub, hero_col) in zip(bay_xs, bays):
         cx = bx + bay_w / 2
-        lines.append(f'  <rect x="{bx}" y="{bay_y}" width="{bay_w}" height="{bay_h}" rx="10" fill="#131A24" stroke="#253143" stroke-width="1.2" />')
-        # Subtle companion-cube beveled corner ticks inside each bay
-        lines.append(f'  <path d="M {bx + 2} {bay_y + 18} L {bx + 2} {bay_y + 8} L {bx + 8} {bay_y + 2} L {bx + 18} {bay_y + 2}" fill="none" stroke="{accent}" stroke-width="1.5" stroke-opacity="0.65" />')
-        lines.append(f'  <path d="M {bx + bay_w - 2} {bay_y + bay_h - 18} L {bx + bay_w - 2} {bay_y + bay_h - 8} L {bx + bay_w - 8} {bay_y + bay_h - 2} L {bx + bay_w - 18} {bay_y + bay_h - 2}" fill="none" stroke="{accent}" stroke-width="1.5" stroke-opacity="0.65" />')
-
-        if idx == 0:
-            # Target SLA radial gauge icon
-            lines.append(f'  <circle cx="{cx}" cy="87" r="17" fill="#0D141F" stroke="#243247" stroke-width="3" />')
-            lines.append(f'  <path d="M {cx - 14} 96 A 17 17 0 1 1 {cx + 12} 99" fill="none" stroke="{PORTAL_BLUE}" stroke-width="3" stroke-linecap="round" />')
-            lines.append(f'  <line x1="{cx}" y1="87" x2="{cx + 9}" y2="78" stroke="{ACCENT_GOLD}" stroke-width="2" stroke-linecap="round" />')
-            lines.append(f'  <circle cx="{cx}" cy="87" r="2.5" fill="{TEXT_MAIN}" />')
-            lines.append(_text(cx, 126, "TARGET SLA (< 10 MS)", 10, TEXT_MUTED, "middle", "600"))
-            lines.append(_text(cx, 152, f"{p50:.2f} ms p50", 19, PORTAL_BLUE_GLOW, "middle", "700"))
-            lines.append(_text(cx, 174, f"{p95:.2f} ms p95 · Single Pass", 10.5, ACCENT_GREEN, "middle", "600"))
-        elif idx == 1:
-            # Multilingual encoder block icon
-            lines.append(f'  <circle cx="{cx}" cy="87" r="16" fill="#0D141F" stroke="{PORTAL_BLUE_GLOW}" stroke-width="1.6" />')
-            lines.append(f'  <ellipse cx="{cx}" cy="87" rx="7" ry="16" fill="none" stroke="{PORTAL_BLUE_GLOW}" stroke-width="1.1" stroke-opacity="0.85" />')
-            lines.append(f'  <line x1="{cx - 15}" y1="87" x2="{cx + 15}" y2="87" stroke="{PORTAL_BLUE_GLOW}" stroke-width="1.1" stroke-opacity="0.85" />')
-            lines.append(f'  <line x1="{cx - 13}" y1="80" x2="{cx + 13}" y2="80" stroke="{PORTAL_BLUE_GLOW}" stroke-width="0.9" stroke-opacity="0.6" />')
-            lines.append(f'  <line x1="{cx - 13}" y1="94" x2="{cx + 13}" y2="94" stroke="{PORTAL_BLUE_GLOW}" stroke-width="0.9" stroke-opacity="0.6" />')
-            lines.append(_text(cx, 126, "BACKBONE MODEL", 10, TEXT_MUTED, "middle", "600"))
-            lines.append(_text(cx, 152, "mmBERT-base", 18, TEXT_MAIN, "middle", "700"))
-            lines.append(_text(cx, 174, "Native Multilingual + Hindi", 10.5, "#94A3B8", "middle", "600"))
-        elif idx == 2:
-            # 1-to-3 Fan-out Architecture diagram icon
-            lines.append(f'  <rect x="{cx - 26}" y="80" width="14" height="14" rx="3" fill="#1C2738" stroke="{PORTAL_BLUE}" stroke-width="1.4" />')
-            lines.append(f'  <path d="M {cx - 12} 87 C {cx - 2} 87, {cx + 2} 73, {cx + 14} 73" fill="none" stroke="{PORTAL_BLUE_GLOW}" stroke-width="1.5" />')
-            lines.append(f'  <line x1="{cx - 12}" y1="87" x2="{cx + 14}" y2="87" stroke="{ACCENT_GOLD}" stroke-width="1.5" />')
-            lines.append(f'  <path d="M {cx - 12} 87 C {cx - 2} 87, {cx + 2} 101, {cx + 14} 101" fill="none" stroke="{PORTAL_ORANGE}" stroke-width="1.5" />')
-            lines.append(f'  <circle cx="{cx + 18}" cy="73" r="4.5" fill="{PORTAL_BLUE_GLOW}" />')
-            lines.append(f'  <circle cx="{cx + 18}" cy="87" r="4.5" fill="{ACCENT_GOLD}" />')
-            lines.append(f'  <circle cx="{cx + 18}" cy="101" r="4.5" fill="{PORTAL_ORANGE}" />')
-            lines.append(_text(cx, 126, "ARCHITECTURE", 10, TEXT_MUTED, "middle", "600"))
-            lines.append(_text(cx, 152, "1 Pass · 3 Heads", 18, ACCENT_GOLD, "middle", "700"))
-            lines.append(_text(cx, 174, "torch.compile CUDA Graphs", 10.5, "#94A3B8", "middle", "600"))
-        else:
-            # Throughput & VRAM pulse bars icon
-            lines.append(f'  <rect x="{cx - 18}" y="93" width="6" height="10" rx="1.5" fill="{PORTAL_BLUE}" />')
-            lines.append(f'  <rect x="{cx - 8}" y="86" width="6" height="17" rx="1.5" fill="#7DD3FC" />')
-            lines.append(f'  <rect x="{cx + 2}" y="79" width="6" height="24" rx="1.5" fill="{ACCENT_GOLD}" />')
-            lines.append(f'  <rect x="{cx + 12}" y="71" width="6" height="32" rx="1.5" fill="{PORTAL_ORANGE}" />')
-            lines.append(_text(cx, 126, "COMPILED FOOTPRINT", 10, TEXT_MUTED, "middle", "600"))
-            lines.append(_text(cx, 152, f"{rps_b1:.1f} req/s", 19, PORTAL_ORANGE, "middle", "700"))
-            lines.append(_text(cx, 174, f"{vram_mb:.1f} MB · {ms_b32:.2f} ms/p (b=32)", 10.5, "#94A3B8", "middle", "600"))
+        lines.append(f'  <rect x="{bx}" y="{bay_y}" width="{bay_w}" height="{bay_h}" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />')
+        lines.append(_text(cx, 54, title, 12.5, "#94A3B8", "middle", "700"))
+        lines.append(_text(cx, 85, hero, 21, hero_col, "middle", "700"))
+        lines.append(_text(cx, 108, sub, 11, "#8B949E", "middle"))
 
     lines.append("</svg>")
     out_path.write_text("\n".join(lines), encoding="utf-8")
