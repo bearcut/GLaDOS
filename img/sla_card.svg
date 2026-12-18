@@ -17,9 +17,9 @@
   <g transform="translate(920,156) scale(-1,-1)">
     <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
     <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#FF7B00" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
-  </g>
+  </gn>
   <rect x="34" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
-  <text x="134.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">TARGET SLA</text>
+  <text x="134.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">IN-PROCESS SLA</text>
   <text x="134.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#38BDF8" text-anchor="middle">7.82 ms p50</text>
   <text x="134.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">8.75 ms p95 · ~495 tok &lt; 10 ms</text>
   <rect x="251" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
