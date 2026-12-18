@@ -24,9 +24,21 @@
 
 </div>
 
-| Target SLA | Backbone Model | Architecture | Compiled Head 1 + 2 + 3 Performance (`RTX 5070 Laptop`) |
-| :---: | :---: | :---: | :---: |
-| **< 10.0 ms** (`3.00 ms` p50 · `4.24 ms` p95) | `jhu-clsp/mmbert-base` (BF16) | Shared Encoder + 3 Modular Heads (`torch.compile` CUDA Graphs) | `796.3 MB` VRAM · `299.7 req/s` (`b=1`) · `1.08 ms/prompt` (`bs=32`) |
+---
+
+## The Problem We Are Solving
+
+Modern LLM gateways typically choose between **high-latency guardrails**, **English-only classifiers**, or **blind pass-through proxies**:
+
+- **Autoregressive Judge Overhead:** Running causal "LLM-as-a-Judge" guardrails sequentially adds heavy latency (`~200 ms+` even for a single safety check on datacenter GPUs like A100) — and requires separate inference calls if you also need prompt complexity routing and structured PII redaction.
+- **Multilingual Blind Spots & Obfuscation:** Most open-source classifiers rely on English-only encoders, breaking on non-Latin prompts (such as Devanagari Hindi), multilingual inputs, and simple Base64/Hex/Rot13 encoding tricks.
+- **Wasted Frontier Spend & Secret Leakage:** Forwarding every prompt directly to an expensive frontier model burns budget on trivial queries while exposing raw API keys, payment cards, and government IDs upstream.
+
+**GLaDOS** solves all three in **one parallel forward pass** under `10 ms` on a single 8 GB consumer GPU.
+
+<p align="center">
+  <img src="img/sla_card.svg" alt="GLaDOS Single-Pass Gateway SLA, Backbone, Architecture, and Footprint" width="900" />
+</p>
 
 ---
 
@@ -39,18 +51,6 @@ Powered by a single shared **`jhu-clsp/mmbert-base`** encoder pass (`torch.compi
 1. **Head 1 — Prompt Security (`SecurityHead`):** Flags direct/indirect prompt injections, confidential extraction attempts, and Base64/Hex/Rot13/URL-encoded attacks alongside direct illicit requests across English and multilingual/Hindi inputs.
 2. **Head 2 — 5D Complexity Router (`RouterHead` + `ModelRouter`):** Predicts a 5D continuous complexity profile (`creativity_scope`, `reasoning`, `constraint_ct`, `domain_knowledge`, `contextual_knowledge`) from `[CLS]` and selects the lowest-loss downstream LLM via squared capability-deficit + log-cost optimization.
 3. **Head 3 — Token-Level PII & Secret Redaction (`TokenConvNERHead`):** Locates 11 sensitive entity classes (`12`-class `IO` tagging with a 7-layer `ScalarMix` + 2-layer `Conv1d`), verified by deterministic `PIIValidator` rules (Luhn card checksums, IPv4/IPv6, phone bounds, email syntax, optional PAN/Aadhaar Verhoeff) before prompts leave the proxy.
-
----
-
-## The Problem We Are Solving
-
-Modern LLM gateways typically choose between **high-latency guardrails**, **English-only classifiers**, or **blind pass-through proxies**:
-
-- **Autoregressive Judge Overhead:** Running causal "LLM-as-a-Judge" guardrails sequentially adds heavy latency (`~200 ms+` even for a single safety check on datacenter GPUs like A100) — and requires separate inference calls if you also need prompt complexity routing and structured PII redaction.
-- **Multilingual Blind Spots & Obfuscation:** Most open-source classifiers rely on English-only encoders, breaking on non-Latin prompts (such as Devanagari Hindi), multilingual inputs, and simple Base64/Hex/Rot13 encoding tricks.
-- **Wasted Frontier Spend & Secret Leakage:** Forwarding every prompt directly to an expensive frontier model burns budget on trivial queries while exposing raw API keys, payment cards, and government IDs upstream.
-
-**GLaDOS** solves all three in **one parallel forward pass** under `10 ms` on a single 8 GB consumer GPU.
 
 ---
 
