@@ -1,101 +1,119 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 390" width="920" height="390" role="img" aria-label="GLaDOS Per-Head Evaluation Metrics (Security, Routing, PII NER)">
-  <rect x="1" y="1" width="918" height="388" rx="14" fill="#0D1117" stroke="#30363D" stroke-width="1.5" />
-  <text x="28.0" y="36.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#F0F6FC" text-anchor="start">Multi-Head Evaluation Metrics Across Shared mmBERT-base Pass</text>
-  <text x="28.0" y="56.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#8B949E" text-anchor="start">Held-out &amp; curated evaluation across Head 1 (Security), Head 2 (5D Routing), and Head 3 (11-Class PII NER)</text>
-  <rect x="24" y="74" width="280" height="278" rx="10" fill="#161B22" stroke="#30363D" />
-  <text x="40.0" y="98.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#F0F6FC" text-anchor="start">Head 1: Security Classifier</text>
-  <text x="40.0" y="114.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">3,209 test · 150 curated</text>
-  <text x="40.0" y="142.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Test Accuracy</text>
-  <rect x="40" y="148" width="188" height="12" rx="3" fill="#0D1117" />
-  <rect x="40" y="148" width="184.5" height="12" rx="3" fill="#34D399" />
-  <text x="236.0" y="158.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">98.13%</text>
-  <text x="40.0" y="182.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Prompt Inj. Recall</text>
-  <rect x="40" y="188" width="188" height="12" rx="3" fill="#0D1117" />
-  <rect x="40" y="188" width="183.8" height="12" rx="3" fill="#38BDF8" />
-  <text x="236.0" y="198.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">97.74%</text>
-  <text x="40.0" y="222.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Direct Illicit Recall</text>
-  <rect x="40" y="228" width="188" height="12" rx="3" fill="#0D1117" />
-  <rect x="40" y="228" width="180.7" height="12" rx="3" fill="#38BDF8" />
-  <text x="236.0" y="238.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">96.11%</text>
-  <text x="40.0" y="262.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Unified Dry-Run (/1)</text>
-  <rect x="40" y="268" width="188" height="12" rx="3" fill="#0D1117" />
-  <rect x="40" y="268" width="182.4" height="12" rx="3" fill="#F58A16" />
-  <text x="236.0" y="278.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">97.00%</text>
-  <rect x="40" y="306" width="248" height="32" rx="6" fill="#0D1117" stroke="#30363D" />
-  <text x="164.0" y="326.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#FDBE12" text-anchor="middle">Benign FPR: 0.47% test · 1.43% /1</text>
-  <rect x="320" y="74" width="280" height="278" rx="10" fill="#161B22" stroke="#30363D" />
-  <text x="336.0" y="98.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#F0F6FC" text-anchor="start">Head 2: 5D Complexity Router</text>
-  <text x="336.0" y="114.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">Pearson r per axis (2,800 test)</text>
-  <text x="336.0" y="140.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">domain_knowledge</text>
-  <rect x="336" y="145" width="188" height="10" rx="3" fill="#0D1117" />
-  <rect x="336" y="145" width="176.2" height="10" rx="3" fill="#F58A16" />
-  <text x="532.0" y="154.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.937</text>
-  <text x="336.0" y="172.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">creativity_scope</text>
-  <rect x="336" y="177" width="188" height="10" rx="3" fill="#0D1117" />
-  <rect x="336" y="177" width="175.9" height="10" rx="3" fill="#F58A16" />
-  <text x="532.0" y="186.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.936</text>
-  <text x="336.0" y="204.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">reasoning</text>
-  <rect x="336" y="209" width="188" height="10" rx="3" fill="#0D1117" />
-  <rect x="336" y="209" width="174.4" height="10" rx="3" fill="#F58A16" />
-  <text x="532.0" y="218.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.928</text>
-  <text x="336.0" y="236.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">constraint_ct</text>
-  <rect x="336" y="241" width="188" height="10" rx="3" fill="#0D1117" />
-  <rect x="336" y="241" width="162.8" height="10" rx="3" fill="#38BDF8" />
-  <text x="532.0" y="250.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.866</text>
-  <text x="336.0" y="268.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">contextual_knowl.</text>
-  <rect x="336" y="273" width="188" height="10" rx="3" fill="#0D1117" />
-  <rect x="336" y="273" width="128.3" height="10" rx="3" fill="#64748B" />
-  <text x="532.0" y="282.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.682</text>
-  <rect x="336" y="306" width="248" height="32" rx="6" fill="#0D1117" stroke="#30363D" />
-  <text x="460.0" y="326.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#FDBE12" text-anchor="middle">Mean r=0.870 · MAE=0.071 · 81.6% /2</text>
-  <rect x="616" y="74" width="280" height="278" rx="10" fill="#161B22" stroke="#30363D" />
-  <text x="632.0" y="98.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#F0F6FC" text-anchor="start">Head 3: PII &amp; Secret NER</text>
-  <text x="632.0" y="114.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">Strict IOB2 Entity F1 (3,900 test)</text>
-  <text x="632.0" y="137.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">EMAIL</text>
-  <rect x="720" y="130" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="130" width="118.8" height="8" rx="2" fill="#34D399" />
-  <text x="852.0" y="137.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.958</text>
-  <text x="632.0" y="152.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">PHONE</text>
-  <rect x="720" y="145.5" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="145.5" width="116.7" height="8" rx="2" fill="#34D399" />
-  <text x="852.0" y="152.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.941</text>
-  <text x="632.0" y="168.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">DOB</text>
-  <rect x="720" y="161.0" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="161.0" width="115.8" height="8" rx="2" fill="#34D399" />
-  <text x="852.0" y="168.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.934</text>
-  <text x="632.0" y="183.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">IP_ADDRESS</text>
-  <rect x="720" y="176.5" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="176.5" width="114.7" height="8" rx="2" fill="#38BDF8" />
-  <text x="852.0" y="183.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.925</text>
-  <text x="632.0" y="199.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">ADDRESS</text>
-  <rect x="720" y="192.0" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="192.0" width="114.6" height="8" rx="2" fill="#38BDF8" />
-  <text x="852.0" y="199.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.924</text>
-  <text x="632.0" y="214.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">PERSON</text>
-  <rect x="720" y="207.5" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="207.5" width="114.2" height="8" rx="2" fill="#38BDF8" />
-  <text x="852.0" y="214.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.921</text>
-  <text x="632.0" y="230.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">CREDIT_CARD</text>
-  <rect x="720" y="223.0" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="223.0" width="110.2" height="8" rx="2" fill="#F58A16" />
-  <text x="852.0" y="230.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.889</text>
-  <text x="632.0" y="245.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">GOV_ID</text>
-  <rect x="720" y="238.5" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="238.5" width="107.4" height="8" rx="2" fill="#F58A16" />
-  <text x="852.0" y="245.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.866</text>
-  <text x="632.0" y="261.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">FINANCIAL_ID</text>
-  <rect x="720" y="254.0" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="254.0" width="95.7" height="8" rx="2" fill="#64748B" />
-  <text x="852.0" y="261.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.772</text>
-  <text x="632.0" y="276.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">PASSWORD</text>
-  <rect x="720" y="269.5" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="269.5" width="93.3" height="8" rx="2" fill="#64748B" />
-  <text x="852.0" y="276.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.753</text>
-  <text x="632.0" y="292.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">API_KEY</text>
-  <rect x="720" y="285.0" width="124" height="8" rx="2" fill="#0D1117" />
-  <rect x="720" y="285.0" width="82.1" height="8" rx="2" fill="#F87171" />
-  <text x="852.0" y="292.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.662</text>
-  <rect x="632" y="306" width="248" height="32" rx="6" fill="#0D1117" stroke="#30363D" />
-  <text x="756.0" y="326.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#FDBE12" text-anchor="middle">Micro F1=0.899 · Macro=0.868 · 6.35% FPR</text>
-  <text x="28.0" y="374.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">Detailed breakdowns: docs/HEAD1_SECURITY.md · docs/HEAD2_ROUTING.md · docs/HEAD3_PII.md · docs/DATASETS.md</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 404" width="920" height="404" role="img" aria-label="GLaDOS Per-Head Evaluation Metrics (Security, Routing, PII NER)">
+  <rect x="12" y="12" width="896" height="380" rx="10" fill="#0D1117" stroke="#232E3F" stroke-width="1.4" />
+  <rect x="438" y="8" width="44" height="7" rx="2" fill="#18212F" stroke="#2D3D54" stroke-width="1" />
+  <rect x="438" y="389" width="44" height="7" rx="2" fill="#18212F" stroke="#2D3D54" stroke-width="1" />
+  <g transform="translate(0,0) scale(1,1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#00A8FF" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g transform="translate(920,0) scale(-1,1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#FF7B00" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g transform="translate(0,404) scale(1,-1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#00A8FF" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g transform="translate(920,404) scale(-1,-1)">
+    <path d="M 11 3 L 52 3 L 52 17 L 21 17 L 17 21 L 17 52 L 3 52 L 3 11 Z" fill="#18212F" stroke="#2D3D54" stroke-width="1.2" stroke-linejoin="round" />
+    <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#FF7B00" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <text x="58.0" y="42.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" fill="#F0F6FC" text-anchor="start">Multi-Head Evaluation Metrics Across Shared mmBERT-base Pass</text>
+  <text x="58.0" y="61.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Held-out &amp; curated evaluation across Head 1 (Security), Head 2 (5D Routing), and Head 3 (11-Class PII NER)</text>
+  <rect x="34" y="76" width="272" height="282" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
+  <text x="50.0" y="100.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#F0F6FC" text-anchor="start">Head 1: Security Classifier</text>
+  <text x="50.0" y="116.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">3,209 test · 150 curated</text>
+  <text x="50.0" y="144.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Test Accuracy</text>
+  <rect x="50" y="150" width="182" height="12" rx="3" fill="#0D1117" />
+  <rect x="50" y="150" width="178.6" height="12" rx="3" fill="#00A8FF" />
+  <text x="240.0" y="160.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">98.13%</text>
+  <text x="50.0" y="184.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Prompt Inj. Recall</text>
+  <rect x="50" y="190" width="182" height="12" rx="3" fill="#0D1117" />
+  <rect x="50" y="190" width="177.9" height="12" rx="3" fill="#38BDF8" />
+  <text x="240.0" y="200.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">97.74%</text>
+  <text x="50.0" y="224.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Direct Illicit Recall</text>
+  <rect x="50" y="230" width="182" height="12" rx="3" fill="#0D1117" />
+  <rect x="50" y="230" width="174.9" height="12" rx="3" fill="#38BDF8" />
+  <text x="240.0" y="240.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">96.11%</text>
+  <text x="50.0" y="264.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Unified Dry-Run (/1)</text>
+  <rect x="50" y="270" width="182" height="12" rx="3" fill="#0D1117" />
+  <rect x="50" y="270" width="176.5" height="12" rx="3" fill="#FF7B00" />
+  <text x="240.0" y="280.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F0F6FC" text-anchor="start">97.00%</text>
+  <rect x="50" y="310" width="240" height="32" rx="6" fill="#0D1117" stroke="#232E3F" />
+  <text x="170.0" y="330.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#38BDF8" text-anchor="middle">Benign FPR: 0.47% test · 1.43% /1</text>
+  <rect x="324" y="76" width="272" height="282" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
+  <text x="340.0" y="100.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#F0F6FC" text-anchor="start">Head 2: 5D Complexity Router</text>
+  <text x="340.0" y="116.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">Pearson r per axis (2,800 test)</text>
+  <text x="340.0" y="142.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">domain_knowledge</text>
+  <rect x="340" y="147" width="182" height="10" rx="3" fill="#0D1117" />
+  <rect x="340" y="147" width="170.6" height="10" rx="3" fill="#FF7B00" />
+  <text x="530.0" y="156.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.937</text>
+  <text x="340.0" y="174.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">creativity_scope</text>
+  <rect x="340" y="179" width="182" height="10" rx="3" fill="#0D1117" />
+  <rect x="340" y="179" width="170.3" height="10" rx="3" fill="#FF7B00" />
+  <text x="530.0" y="188.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.936</text>
+  <text x="340.0" y="206.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">reasoning</text>
+  <rect x="340" y="211" width="182" height="10" rx="3" fill="#0D1117" />
+  <rect x="340" y="211" width="168.8" height="10" rx="3" fill="#FF7B00" />
+  <text x="530.0" y="220.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.928</text>
+  <text x="340.0" y="238.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">constraint_ct</text>
+  <rect x="340" y="243" width="182" height="10" rx="3" fill="#0D1117" />
+  <rect x="340" y="243" width="157.6" height="10" rx="3" fill="#38BDF8" />
+  <text x="530.0" y="252.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.866</text>
+  <text x="340.0" y="270.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">contextual_knowl.</text>
+  <rect x="340" y="275" width="182" height="10" rx="3" fill="#0D1117" />
+  <rect x="340" y="275" width="124.2" height="10" rx="3" fill="#64748B" />
+  <text x="530.0" y="284.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#F0F6FC" text-anchor="start">r=0.682</text>
+  <rect x="340" y="310" width="240" height="32" rx="6" fill="#0D1117" stroke="#232E3F" />
+  <text x="460.0" y="330.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#FDBE12" text-anchor="middle">Mean r=0.870 · MAE=0.071 · 81.6% /2</text>
+  <rect x="614" y="76" width="272" height="282" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
+  <text x="630.0" y="100.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#F0F6FC" text-anchor="start">Head 3: PII &amp; Secret NER</text>
+  <text x="630.0" y="116.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="start">Strict IOB2 Entity F1 (3,900 test)</text>
+  <text x="630.0" y="139.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">EMAIL</text>
+  <rect x="714" y="132" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="132" width="114.9" height="8" rx="2" fill="#00A8FF" />
+  <text x="842.0" y="139.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.958</text>
+  <text x="630.0" y="154.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">PHONE</text>
+  <rect x="714" y="147.5" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="147.5" width="112.9" height="8" rx="2" fill="#00A8FF" />
+  <text x="842.0" y="154.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.941</text>
+  <text x="630.0" y="170.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">DOB</text>
+  <rect x="714" y="163.0" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="163.0" width="112.1" height="8" rx="2" fill="#00A8FF" />
+  <text x="842.0" y="170.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.934</text>
+  <text x="630.0" y="185.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">IP_ADDRESS</text>
+  <rect x="714" y="178.5" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="178.5" width="111.0" height="8" rx="2" fill="#38BDF8" />
+  <text x="842.0" y="185.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.925</text>
+  <text x="630.0" y="201.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">ADDRESS</text>
+  <rect x="714" y="194.0" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="194.0" width="110.9" height="8" rx="2" fill="#38BDF8" />
+  <text x="842.0" y="201.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.924</text>
+  <text x="630.0" y="216.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">PERSON</text>
+  <rect x="714" y="209.5" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="209.5" width="110.5" height="8" rx="2" fill="#38BDF8" />
+  <text x="842.0" y="216.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.921</text>
+  <text x="630.0" y="232.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">CREDIT_CARD</text>
+  <rect x="714" y="225.0" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="225.0" width="106.7" height="8" rx="2" fill="#FF7B00" />
+  <text x="842.0" y="232.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.889</text>
+  <text x="630.0" y="247.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">GOV_ID</text>
+  <rect x="714" y="240.5" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="240.5" width="103.9" height="8" rx="2" fill="#FF7B00" />
+  <text x="842.0" y="247.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.866</text>
+  <text x="630.0" y="263.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">FINANCIAL_ID</text>
+  <rect x="714" y="256.0" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="256.0" width="92.6" height="8" rx="2" fill="#64748B" />
+  <text x="842.0" y="263.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.772</text>
+  <text x="630.0" y="278.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">PASSWORD</text>
+  <rect x="714" y="271.5" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="271.5" width="90.3" height="8" rx="2" fill="#64748B" />
+  <text x="842.0" y="278.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.753</text>
+  <text x="630.0" y="294.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="start">API_KEY</text>
+  <rect x="714" y="287.0" width="120" height="8" rx="2" fill="#0D1117" />
+  <rect x="714" y="287.0" width="79.4" height="8" rx="2" fill="#475569" />
+  <text x="842.0" y="294.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#F0F6FC" text-anchor="start">0.662</text>
+  <rect x="630" y="310" width="240" height="32" rx="6" fill="#0D1117" stroke="#232E3F" />
+  <text x="750.0" y="330.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#FF7B00" text-anchor="middle">Micro F1=0.899 · Macro=0.868 · 6.35% FPR</text>
+  <text x="460.0" y="380.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="middle">Detailed breakdowns: docs/HEAD1_SECURITY.md · docs/HEAD2_ROUTING.md · docs/HEAD3_PII.md · docs/DATASETS.md</text>
 </svg>
