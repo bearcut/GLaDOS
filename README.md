@@ -71,22 +71,6 @@ flowchart LR
 
 ---
 
-## Module Status & Implementation Breakdown
-
-| Component | Status | Implementation & Notes |
-| :--- | :---: | :--- |
-| **Pre-Tokenizer Normalizer** | **Implemented** | [src/preprocessor/normalizer.py](src/preprocessor/normalizer.py) — `< 0.05 ms` Python entropy-gated Base64, Hex, URL, Rot13 decoding + `[SYS]`/`[USER]`/`[UNTRUSTED_TOOL]` sliding window (`rust` branch has an experimental PyO3 port paused for later). |
-| **Shared Encoder Backbone** | **Implemented** | [src/models/mmbert.py](src/models/mmbert.py) — `MMBertBackbone` loading `jhu-clsp/mmbert-base` via [configs/config.yaml](configs/config.yaml), exposing `set_training_phase(1 \| 2)` and `{"last_hidden_state", "cls_embedding"}`. |
-| **Head 1: Security (`SecurityHead`)** | **Trained & Benchmarked** | [src/models/security_head.py](src/models/security_head.py) — `768 -> 256 -> GELU -> LayerNorm -> Dropout(0.1) -> 2`, trained with [src/training/security/train_head1.py](src/training/security/train_head1.py) on a `40/40/20` corpus (`3,209` test, `bfloat16`, `586 MB`): **`98.88%` test acc / `0.55%` test FPR** `@ 0.845`; **`148/150 (98.7%)`** on curated suite with **`0.00%` Benign FPR (`0/75`)**. |
-| **Head 2: 5D Complexity Router (`RouterHead`)** | **Trained & Calibrated** | [src/models/router_head.py](src/models/router_head.py) + [src/router.py](src/router.py) — `768 -> 256 -> GELU -> LayerNorm -> Dropout(0.1) -> 5`, trained on frozen Head 1 backbone with [src/training/routing/train_head2.py](src/training/routing/train_head2.py) (`25,200` train / `2,800` test, distilled from NVIDIA's DeBERTa teacher): **`0.0713` test MAE / `0.8698` mean Pearson `r`** (`0.00%` Head 1 drift); `ModelRouter` routes in **`0.0099 ms`** across `11` models in [configs/models.yaml](configs/models.yaml). |
-| **Dry-Run & Curated Suite** | **Implemented** | [benchmarks/dry_run_suite.py](benchmarks/dry_run_suite.py) + [benchmarks/curated_cases.py](benchmarks/curated_cases.py) — supports interactive `/1`, `/2`, `/3` separated suites (`230` Security, `38` Routing, `36` PII cases), `/lambda`, `/models`, `/reload_models`, `/threshold`, and unified single-pass benchmarking (`1,051.0 prompts/s` at `bs=32` via `GlaDosPipeline`). |
-| **Head 3: PII NER** | **Trained & Validated** | [src/models/pii_ner_head.py](src/models/pii_ner_head.py) + [src/pii_validator.py](src/pii_validator.py) — 12-class `IO` + 7-layer `ScalarMix` + 2-layer `Conv1d` on frozen Head 2 backbone (`22,100` train / `3,900` test across `11` categories). Held-out test **`0.8990` Micro F1 / `0.8676` Macro F1 / `6.35%` Clean-Neg FPR**. |
-| **Unified Inference Pipeline** | **All 3 Heads Active** | [src/inference.py](src/inference.py) (`GlaDosPipeline`) + [src/pii_validator.py](src/pii_validator.py) run sliding-window + bucketed `reduce-overhead` CUDA Graphs (`b=1`) & dynamic `default` (`b>1`): **`3.00 ms` p50 / `4.24 ms` p95** (`299.7 RPS` single-prompt), **`1.08 ms/prompt`** (`927.2 prompts/s`) at `bs=32`. |
-| **FastAPI Proxy & Output Ring Buffer** | **Proxy Active / Ring Stub** | [src/proxy/server.py](src/proxy/server.py) implements OpenAI `/v1/models` + `/v1/chat/completions` (`stream=false` & SSE `stream=true`, group routing, model fallback, `TCP_NODELAY`): **`6.69 ms` p50 / `8.73 ms` p95** E2E (`c=1` vs fake upstream). [src/proxy/ring_buffer.py](src/proxy/ring_buffer.py) remains planned. |
-| **Single-Request `<10ms` Optimization** | **Achieved & Validated** | [benchmarks/latency_benchmarks.py](benchmarks/latency_benchmarks.py) + [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) — bucketed `torch.compile` CUDA Graphs cut `batch=1` latency from `21.34 ms` → **`3.00 ms` p50 (`7.10×`)** and `62.76 ms` → **`4.24 ms` p95** in `796.3 MB` VRAM. |
-
----
-
 ## Features
 
 - **Single-Pass Multi-Head Inspection (`3.00 ms` p50):** Shares one frozen `jhu-clsp/mmbert-base` forward pass (`796.3 MB` VRAM, `torch.compile` CUDA Graphs) across prompt security (`SecurityHead`), 5D complexity routing (`RouterHead` + `ModelRouter`), and token-level PII/secret redaction (`TokenConvNERHead`).
@@ -115,13 +99,19 @@ flowchart LR
 All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** (`PyTorch 2.14.1+cu130`, `bfloat16`) over **300 curated prompts** (297 benign / 3 unsafe, 1.00% unsafe mix from [benchmarks/curated_cases.py](benchmarks/curated_cases.py)).
 
 - **Raw benchmark dataset:** [benchmarks/latency_report.json](benchmarks/latency_report.json)
-- **Run command:** `python benchmarks/latency_benchmarks.py`
+- **Run command:** `benchmarks/latency_benchmarks.py`
 
 ### 1. GLaDOS vs. Published Guardrails
 
 <p align="center">
   <img src="img/guardrail_comparison.svg" alt="Per-Request Guardrail Latency: GLaDOS vs Published Baselines" width="900" />
 </p>
+
+**Note:-**
+External latencies reflect published A100 security-only benchmarks; GLaDOS numbers are measured on RTX 5070 Laptop GPU running all three heads in a single pass.
+
+<details>
+<summary>Detailed Guardrail Comparison Table &amp; Published Sources</summary>
 
 | Model | Tasks per Pass | Setup | Latency | Source |
 | :--- | :--- | :--- | :---: | :--- |
@@ -131,7 +121,7 @@ All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** 
 | Llama-Prompt-Guard-2-86M | Security only | NVIDIA A100 (512 tok, b=1) | 92.40 ms | [Hugging Face](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M) |
 | Qwen3Guard-Gen-8B *(Autoreg.)* | Safety only | NVIDIA A100 (b=1) | ~200.0 ms | [arXiv:2510.14276](https://arxiv.org/abs/2510.14276) |
 
-> External latencies reflect published A100 security-only benchmarks; GLaDOS numbers are measured on RTX 5070 Laptop GPU running all three heads in a single pass.
+</details>
 
 ### 2. In-Process Engine: Eager vs. Compiled (`torch.compile`)
 
@@ -139,15 +129,15 @@ All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** 
   <img src="img/latency_eager_vs_compiled.svg" alt="GLaDOS Engine Eager vs Compiled Latency and Throughput" width="900" />
 </p>
 
+<details>
+<summary>Full Engine Latency Table &amp; Per-Stage Breakdown (all values in ms)</summary>
+
 | Mode | p50 / p95 / p99 (b=1) | b=1 RPS | b=32 Throughput | Warmup | Peak VRAM | Source |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | Eager (`off`) | 21.34 / 62.76 / 66.58 ms | 38.0 | 2.17 ms/p (460.5/s) | 1.05 s | 1157.0 MB | [Eager JSON](benchmarks/latency_report.json#L17-L92) |
 | **Compiled** (`reduce-overhead`) | **3.00 / 4.24 / 15.97 ms** | **299.7** | **1.08 ms/p** (927.2/s) | 32.13 s | **796.3 MB** | [Compiled JSON](benchmarks/latency_report.json#L95-L170) |
 
 - **Speedup & Parity:** **7.10×** `p50` speedup · 99.67% security match · 99.33% route match ([Parity JSON](benchmarks/latency_report.json#L172-L176)).
-
-<details>
-<summary>Full Engine Quantiles &amp; Stage Breakdown (all values in ms)</summary>
 
 | Mode &amp; Stage | min | mean | p50 | p90 | p95 | p99 | max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -174,15 +164,15 @@ Measured against [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) (0.0
   <img src="img/proxy_load_benchmarks.svg" alt="End-to-End Proxy Load Test Latency Quantiles and Throughput" width="900" />
 </p>
 
+<details>
+<summary>Proxy Load Tables: Overall Quantiles, Allowed 200, Blocked 400 &amp; Streaming TTFT (all values in ms)</summary>
+
 | Scenario | Duration | RPS | Overall p50 | Overall p95 | Overall p99 | Source |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | `stream=false`, conc=1 | 2.20 s | **136.5** | **6.69 ms** | **8.73 ms** | 19.46 ms | [JSON](benchmarks/latency_report.json#L186-L225) |
 | `stream=false`, conc=4 | 2.53 s | 118.6 | 30.16 ms | 65.90 ms | 75.83 ms | [JSON](benchmarks/latency_report.json#L226-L265) |
 | `stream=true`, conc=1 | 3.35 s | 89.6 | 10.86 ms | 14.78 ms | 15.98 ms | [JSON](benchmarks/latency_report.json#L266-L325) |
 | `stream=true`, conc=4 | 3.25 s | 92.3 | 43.59 ms | 48.58 ms | 50.87 ms | [JSON](benchmarks/latency_report.json#L326-L386) |
-
-<details>
-<summary>Proxy Load Breakdown: min/mean/max, Allowed 200, Blocked 400 &amp; Streaming TTFT (all values in ms)</summary>
 
 | Scenario | min / mean / max | Allowed 200 (p50 / p95 / p99) | Blocked 400 (p50 / p95 / p99) | Stream TTFT 200 (p50 / p95 / p99) |
 | :--- | :---: | :---: | :---: | :---: |
