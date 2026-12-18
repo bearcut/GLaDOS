@@ -15,6 +15,13 @@
   <a href="https://www.thinkwithportals.com/"><img src="https://img.shields.io/badge/Cake-Is%20a%20Lie-FF6F00?style=flat-square" alt="Cake Is a Lie" /></a>
 </p>
 
+<p>
+  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#demo">Demo</a> &nbsp;·&nbsp;
+  <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
+  <a href="#quickstart">Quickstart</a>
+</p>
+
 </div>
 
 | Target SLA | Backbone Model | Architecture | Compiled Head 1 + 2 + 3 Performance (`RTX 5070 Laptop`) |
@@ -68,7 +75,30 @@ flowchart LR
 
 ---
 
-## Latency Benchmarks & Validation
+## Features
+
+- **Single-Pass Multi-Head Inspection (`3.00 ms` p50):** Shares one frozen `jhu-clsp/mmbert-base` forward pass (`796.3 MB` VRAM, `torch.compile` CUDA Graphs) across prompt security (`SecurityHead`), 5D complexity routing (`RouterHead` + `ModelRouter`), and token-level PII/secret redaction (`TokenConvNERHead`).
+- **Multilingual & Explicitly Trained on Hindi Corpora:** Built on multilingual `mmbert-base` and explicitly trained on Hindi & Indic datasets — including **Devanagari Hindi** security/injection splits (`sillaannregi_hindi`, `98.58%` test accuracy), `MultiJail` (`10` languages), `rikka_multilingual`, **`maskara_indian_pii`** (`8,000` Indian PAN/Aadhaar/Hinglish rows), and `ai4privacy_openpii` (`4,000` multilingual rows).
+- **Pre-Tokenizer Normalizer & Sliding Window:** Entropy-gated Base64, Hex, URL, and Rot13 decoding (`< 0.05 ms`) paired with configurable overlapping sliding-window scanning (`max_context: 512`, `stride: 384`, `overlap: 128`) to catch long-context tail payloads.
+- **Deterministic PII Validation:** Post-processes neural NER spans via Luhn card checksums, IPv4/IPv6 validation, phone digit bounds, email syntax checks, optional strict Indian PAN / 12-digit Aadhaar Verhoeff checksums, and per-entity confidence thresholds (`PIIValidator`).
+- **Cost-Aware Tiered LLM Routing:** Computes squared capability-deficit risk plus log-normalized pricing in `< 0.015 ms` (`ModelRouter`) across grouped providers in [configs/models.yaml](configs/models.yaml) with automatic fallback on `429` / `5xx`.
+- **OpenAI-Compatible Streaming Proxy:** Drop-in FastAPI `/v1/models` and `/v1/chat/completions` gateway (`stream=false` and `stream=true` SSE) exposing `X-GLaDOS-Model` and `X-GLaDOS-Tier` routing headers.
+
+---
+
+## Demo
+
+> Demo screenshots / GIFs coming soon — drop assets into `img/` and embed them below.
+
+<!--
+<p align="center">
+  <img src="img/demo_proxy.png" alt="GLaDOS Proxy Routing & Redaction Demo" width="840" />
+</p>
+-->
+
+---
+
+## Benchmarks
 
 All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** (`PyTorch 2.14.1+cu130`, `bfloat16`) over **300 curated prompts** (297 benign / 3 unsafe, 1.00% unsafe mix from [benchmarks/curated_cases.py](benchmarks/curated_cases.py)).
 
@@ -219,7 +249,9 @@ img/
 
 ---
 
-## Quickstart (WSL / Linux with `uv`)
+## Quickstart
+
+*WSL / Linux setup with `uv`:*
 
 ```bash
 # 1. Sync environment (CUDA 13.0 PyTorch on Linux/Windows)
