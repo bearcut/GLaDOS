@@ -19,7 +19,7 @@
     <path d="M 3.5 46 L 3.5 11 L 11 3.5 L 46 3.5" fill="none" stroke="#FF7B00" stroke-width="3.2" stroke-opacity="0.9" stroke-linecap="round" stroke-linejoin="round" />
   </g>
   <text x="58.0" y="42.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" fill="#F0F6FC" text-anchor="start">End-to-End Proxy Load Test: Latency Quantiles &amp; Throughput</text>
-  <text x="58.0" y="61.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Compiled pipeline + FastAPI + Fake OpenAI upstream (0 ms mock delay) · NVIDIA GeForce RTX 5070 Laptop GPU · 300 prompts/run</text>
+  <text x="58.0" y="61.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">Compiled + FastAPI + Fake OpenAI (0 ms delay) · NVIDIA GeForce RTX 5070 Laptop GPU · 300 prompts · mean 495.0 / med 495 tok</text>
   <rect x="34" y="76" width="520" height="306" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
   <text x="50.0" y="100.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#F0F6FC" text-anchor="start">Client-Observed E2E Latency (ms, lower is better)</text>
   <rect x="50" y="112" width="10" height="10" rx="2" fill="#38BDF8" />
@@ -30,61 +30,63 @@
   <text x="173.0" y="121.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#F0F6FC" text-anchor="start">p99</text>
   <line x1="76" y1="328.0" x2="532" y2="328.0" stroke="#1E2736" stroke-width="1" />
   <text x="68.0" y="332.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">0</text>
-  <line x1="76" y1="283.8" x2="532" y2="283.8" stroke="#1E2736" stroke-width="1" />
-  <text x="68.0" y="287.8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">20</text>
-  <line x1="76" y1="239.5" x2="532" y2="239.5" stroke="#1E2736" stroke-width="1" />
-  <text x="68.0" y="243.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">40</text>
-  <line x1="76" y1="195.3" x2="532" y2="195.3" stroke="#1E2736" stroke-width="1" />
-  <text x="68.0" y="199.3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">60</text>
-  <line x1="76" y1="151.1" x2="532" y2="151.1" stroke="#1E2736" stroke-width="1" />
-  <text x="68.0" y="155.1" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">80</text>
-  <line x1="76" y1="305.9" x2="532" y2="305.9" stroke="#00A8FF" stroke-width="1.3" stroke-dasharray="4 4" />
-  <rect x="96.0" y="313.2" width="22" height="14.8" rx="3" fill="#38BDF8" />
-  <text x="107.0" y="308.2" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">6.7</text>
-  <rect x="122.0" y="308.7" width="22" height="19.3" rx="3" fill="#FF7B00" />
-  <text x="133.0" y="303.7" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">8.7</text>
-  <rect x="148.0" y="285.0" width="22" height="43.0" rx="3" fill="#475569" />
-  <text x="159.0" y="280.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">19.5</text>
+  <line x1="76" y1="290.4" x2="532" y2="290.4" stroke="#1E2736" stroke-width="1" />
+  <text x="68.0" y="294.4" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">20</text>
+  <line x1="76" y1="252.8" x2="532" y2="252.8" stroke="#1E2736" stroke-width="1" />
+  <text x="68.0" y="256.8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">40</text>
+  <line x1="76" y1="215.2" x2="532" y2="215.2" stroke="#1E2736" stroke-width="1" />
+  <text x="68.0" y="219.2" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">60</text>
+  <line x1="76" y1="177.6" x2="532" y2="177.6" stroke="#1E2736" stroke-width="1" />
+  <text x="68.0" y="181.6" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">80</text>
+  <line x1="76" y1="140.0" x2="532" y2="140.0" stroke="#1E2736" stroke-width="1" />
+  <text x="68.0" y="144.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="normal" fill="#8B949E" text-anchor="end">100</text>
+  <line x1="76" y1="309.2" x2="532" y2="309.2" stroke="#00A8FF" stroke-width="1.3" stroke-dasharray="4 4" />
+  <rect x="96.0" y="305.2" width="22" height="22.8" rx="3" fill="#38BDF8" />
+  <text x="107.0" y="300.2" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">12.1</text>
+  <rect x="122.0" y="301.0" width="22" height="27.0" rx="3" fill="#FF7B00" />
+  <text x="133.0" y="296.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">14.4</text>
+  <rect x="148.0" y="283.3" width="22" height="44.7" rx="3" fill="#475569" />
+  <text x="159.0" y="278.3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">23.8</text>
   <text x="133.0" y="346.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#F0F6FC" text-anchor="middle">JSON c=1</text>
-  <text x="133.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="middle">200 p95: 8.8ms</text>
-  <rect x="210.0" y="261.3" width="22" height="66.7" rx="3" fill="#38BDF8" />
-  <text x="221.0" y="256.3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">30.2</text>
-  <rect x="236.0" y="182.2" width="22" height="145.8" rx="3" fill="#FF7B00" />
-  <text x="247.0" y="177.2" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">65.9</text>
-  <rect x="262.0" y="160.3" width="22" height="167.7" rx="3" fill="#475569" />
-  <text x="273.0" y="155.3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">75.8</text>
+  <text x="133.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="middle">200 p95: 14.4ms</text>
+  <rect x="210.0" y="240.6" width="22" height="87.4" rx="3" fill="#38BDF8" />
+  <text x="221.0" y="235.6" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">46.5</text>
+  <rect x="236.0" y="232.0" width="22" height="96.0" rx="3" fill="#FF7B00" />
+  <text x="247.0" y="227.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">51.1</text>
+  <rect x="262.0" y="173.1" width="22" height="154.9" rx="3" fill="#475569" />
+  <text x="273.0" y="168.1" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">82.4</text>
   <text x="247.0" y="346.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#F0F6FC" text-anchor="middle">JSON c=4</text>
-  <text x="247.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="middle">200 p95: 65.9ms</text>
-  <rect x="324.0" y="304.0" width="22" height="24.0" rx="3" fill="#38BDF8" />
-  <text x="335.0" y="299.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">10.9</text>
-  <rect x="350.0" y="295.3" width="22" height="32.7" rx="3" fill="#FF7B00" />
-  <text x="361.0" y="290.3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">14.8</text>
-  <rect x="376.0" y="292.7" width="22" height="35.3" rx="3" fill="#475569" />
-  <text x="387.0" y="287.7" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">16.0</text>
+  <text x="247.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#8B949E" text-anchor="middle">200 p95: 51.1ms</text>
+  <rect x="324.0" y="297.0" width="22" height="31.0" rx="3" fill="#38BDF8" />
+  <text x="335.0" y="292.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">16.5</text>
+  <rect x="350.0" y="290.1" width="22" height="37.9" rx="3" fill="#FF7B00" />
+  <text x="361.0" y="285.1" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">20.1</text>
+  <rect x="376.0" y="287.3" width="22" height="40.7" rx="3" fill="#475569" />
+  <text x="387.0" y="282.3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">21.6</text>
   <text x="361.0" y="346.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#F0F6FC" text-anchor="middle">SSE c=1</text>
-  <text x="361.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#38BDF8" text-anchor="middle">TTFT p50: 8.3ms</text>
-  <rect x="438.0" y="231.6" width="22" height="96.4" rx="3" fill="#38BDF8" />
-  <text x="449.0" y="226.6" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">43.6</text>
-  <rect x="464.0" y="220.6" width="22" height="107.4" rx="3" fill="#FF7B00" />
-  <text x="475.0" y="215.6" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">48.6</text>
-  <rect x="490.0" y="215.5" width="22" height="112.5" rx="3" fill="#475569" />
-  <text x="501.0" y="210.5" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">50.9</text>
+  <text x="361.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#38BDF8" text-anchor="middle">TTFT p50: 14.0ms</text>
+  <rect x="438.0" y="228.6" width="22" height="99.4" rx="3" fill="#38BDF8" />
+  <text x="449.0" y="223.6" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">52.9</text>
+  <rect x="464.0" y="214.8" width="22" height="113.2" rx="3" fill="#FF7B00" />
+  <text x="475.0" y="209.8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">60.2</text>
+  <rect x="490.0" y="208.9" width="22" height="119.1" rx="3" fill="#475569" />
+  <text x="501.0" y="203.9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#F0F6FC" text-anchor="middle">63.4</text>
   <text x="475.0" y="346.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#F0F6FC" text-anchor="middle">SSE c=4</text>
-  <text x="475.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#38BDF8" text-anchor="middle">TTFT p50: 39.9ms</text>
+  <text x="475.0" y="361.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="normal" fill="#38BDF8" text-anchor="middle">TTFT p50: 49.4ms</text>
   <rect x="568" y="76" width="318" height="306" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
   <text x="586.0" y="100.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#F0F6FC" text-anchor="start">Proxy Throughput (req/s)</text>
   <text x="586.0" y="130.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">stream=false, c=1</text>
-  <rect x="586" y="137" width="177.5" height="16" rx="4" fill="#00A8FF" />
-  <text x="771.5" y="149.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">136.5 RPS</text>
+  <rect x="586" y="137" width="157.9" height="16" rx="4" fill="#00A8FF" />
+  <text x="751.9" y="149.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">79.8 RPS</text>
   <text x="586.0" y="180.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">stream=false, c=4</text>
-  <rect x="586" y="187" width="154.2" height="16" rx="4" fill="#00A8FF" />
-  <text x="748.2" y="199.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">118.6 RPS</text>
+  <rect x="586" y="187" width="166.4" height="16" rx="4" fill="#00A8FF" />
+  <text x="760.4" y="199.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">84.1 RPS</text>
   <text x="586.0" y="230.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">stream=true, c=1</text>
-  <rect x="586" y="237" width="116.5" height="16" rx="4" fill="#FF7B00" />
-  <text x="710.5" y="249.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">89.6 RPS</text>
+  <rect x="586" y="237" width="117.4" height="16" rx="4" fill="#FF7B00" />
+  <text x="711.4" y="249.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">59.3 RPS</text>
   <text x="586.0" y="280.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="start">stream=true, c=4</text>
-  <rect x="586" y="287" width="120.0" height="16" rx="4" fill="#FF7B00" />
-  <text x="714.0" y="299.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">92.3 RPS</text>
+  <rect x="586" y="287" width="147.9" height="16" rx="4" fill="#FF7B00" />
+  <text x="741.9" y="299.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#F0F6FC" text-anchor="start">74.7 RPS</text>
   <rect x="586" y="334" width="282" height="32" rx="6" fill="#0D1117" stroke="#232E3F" />
-  <text x="727.0" y="354.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#38BDF8" text-anchor="middle">Per run: 285 HTTP 200 · 15 Blocked · 0 Err</text>
+  <text x="727.0" y="354.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#38BDF8" text-anchor="middle">296 OK · 4 Blocked (3 TP, 1 FP) · 0 Err</text>
 </svg>

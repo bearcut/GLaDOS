@@ -87,6 +87,8 @@ def generate_sla_card_svg(report: dict[str, Any], out_path: Path) -> None:
     rps_b1 = comp["single_rps"]
     ms_b32 = comp["batched_ms_per_prompt"]
     vram_mb = comp["peak_vram_mb"]
+    tok = report["workload"].get("token_lengths", {})
+    tok_sub = f"~{tok['mean']:.0f} tok" if tok else "Single Pass"
 
     w, h = 920, 156
     lines = _companion_cube_frame(
@@ -98,10 +100,10 @@ def generate_sla_card_svg(report: dict[str, Any], out_path: Path) -> None:
     bay_y = 28
     bay_xs = [34, 251, 469, 686]
     bays = [
-        ("TARGET SLA", f"{p50:.2f} ms p50", f"{p95:.2f} ms p95 · < 10 ms OK", PORTAL_BLUE_GLOW),
+        ("TARGET SLA", f"{p50:.2f} ms p50", f"{p95:.2f} ms p95 · {tok_sub} < 10 ms", PORTAL_BLUE_GLOW),
         ("BACKBONE", "mmBERT-base", "Multilingual + Hindi (BF16)", TEXT_MAIN),
         ("ARCHITECTURE", "1 Pass · 3 Heads", "torch.compile CUDA Graphs", TEXT_MAIN),
-        ("THROUGHPUT", f"{rps_b1:.1f} req/s", f"{vram_mb:.1f} MB · {ms_b32:.2f} ms/p (b=32)", PORTAL_ORANGE),
+        ("THROUGHPUT", f"{rps_b1:.1f} req/s", f"{vram_mb:.0f} MB · {ms_b32:.2f} ms/p (b=32)", PORTAL_ORANGE),
     ]
     for bx, (title, hero, sub, hero_col) in zip(bay_xs, bays):
         cx = bx + bay_w / 2
@@ -121,11 +123,13 @@ def generate_eager_vs_compiled_svg(report: dict[str, Any], out_path: Path) -> No
     parity = report.get("engine_parity", {})
     hw = report["hardware"]["device_name"]
     n_req = report["workload"]["total_requests"]
+    tok = report["workload"].get("token_lengths", {})
+    tok_tag = f" · mean {tok['mean']:.1f} / med {tok['median']:.0f} tok" if tok else ""
 
     w, h = 920, 422
     lines = _companion_cube_frame(w, h, "GLaDOS In-Process Engine: Eager vs Compiled CUDA Graphs")
     lines.append(_text(58, 42, "GLaDOS Engine (Batch=1 & Batch=32): Eager vs. Compiled CUDA Graphs", 16.5, TEXT_MAIN, "start", "700"))
-    lines.append(_text(58, 61, f"{hw} · {n_req} curated prompts · 3 heads (Security + 5D Routing + PII NER)", 11, TEXT_MUTED))
+    lines.append(_text(58, 61, f"{hw} · {n_req} prompts{tok_tag} · 3 heads (Security + 5D Routing + PII NER)", 11, TEXT_MUTED))
 
     # Left panel: p50 / p95 / p99 grouped vertical bars
     lines.append(f'  <rect x="34" y="76" width="458" height="316" rx="8" fill="{BG_PANEL}" stroke="{BORDER}" stroke-width="1.1" />')
@@ -136,11 +140,18 @@ def generate_eager_vs_compiled_svg(report: dict[str, Any], out_path: Path) -> No
     lines.append(_text(133, 121, "Compiled (CUDA Graphs)", 11, TEXT_MAIN))
 
     chart_x, chart_y, chart_w, chart_h = 80, 140, 386, 206
-    max_y = 75.0
-    for tick in (0, 15, 30, 45, 60, 75):
+    raw_max_ms = max(
+        eager["latency_wall_ms"]["p99_ms"],
+        comp["latency_wall_ms"]["p99_ms"],
+        12.0,
+    )
+    step = 7.0 if raw_max_ms <= 33.0 else 15.0
+    max_y = step * 5.0
+    for idx_t in range(6):
+        tick = idx_t * step
         ty = chart_y + chart_h - (tick / max_y) * chart_h
         lines.append(f'  <line x1="{chart_x}" y1="{ty:.1f}" x2="{chart_x + chart_w}" y2="{ty:.1f}" stroke="{GRID}" stroke-width="1" />')
-        lines.append(_text(chart_x - 8, ty + 4, f"{tick}", 10.5, TEXT_MUTED, "end"))
+        lines.append(_text(chart_x - 8, ty + 4, f"{tick:.0f}", 10.5, TEXT_MUTED, "end"))
 
     sla_y = chart_y + chart_h - (10.0 / max_y) * chart_h
     lines.append(f'  <line x1="{chart_x}" y1="{sla_y:.1f}" x2="{chart_x + chart_w}" y2="{sla_y:.1f}" stroke="{PORTAL_ORANGE}" stroke-width="1.5" stroke-dasharray="5 4" />')
@@ -171,10 +182,13 @@ def generate_eager_vs_compiled_svg(report: dict[str, Any], out_path: Path) -> No
     lines.append(f'  <rect x="506" y="76" width="380" height="316" rx="8" fill="{BG_PANEL}" stroke="{BORDER}" stroke-width="1.1" />')
     lines.append(_text(524, 100, "Throughput, Batch Speed & VRAM Footprint", 12.5, TEXT_MAIN, "start", "600"))
 
+    b1_scale = max(160.0, max(eager["single_rps"], comp["single_rps"]) * 1.15)
+    b32_scale = max(160.0, max(eager["batched_prompts_per_sec"], comp["batched_prompts_per_sec"]) * 1.15)
+    vram_scale = max(1400.0, max(eager["peak_vram_mb"], comp["peak_vram_mb"]) * 1.12)
     pairs = [
-        ("Batch=1 RPS (higher is better)", eager["single_rps"], comp["single_rps"], 320.0, "req/s", PORTAL_BLUE),
-        ("Batch=32 RPS (higher is better)", eager["batched_prompts_per_sec"], comp["batched_prompts_per_sec"], 1000.0, "p/s", PORTAL_ORANGE),
-        ("Peak VRAM (MB, lower is better)", eager["peak_vram_mb"], comp["peak_vram_mb"], 1300.0, "MB", PORTAL_BLUE_GLOW),
+        ("Batch=1 RPS (higher is better)", eager["single_rps"], comp["single_rps"], b1_scale, "req/s", PORTAL_BLUE),
+        ("Batch=32 RPS (higher is better)", eager["batched_prompts_per_sec"], comp["batched_prompts_per_sec"], b32_scale, "p/s", PORTAL_ORANGE),
+        ("Peak VRAM (MB, lower is better)", eager["peak_vram_mb"], comp["peak_vram_mb"], vram_scale, "MB", PORTAL_BLUE_GLOW),
     ]
     row_y = 128
     for title, ev, cv, scale_max, unit, col in pairs:
@@ -205,11 +219,13 @@ def generate_proxy_load_svg(report: dict[str, Any], out_path: Path) -> None:
     runs = report["proxy_load"]["runs"]
     hw = report["hardware"]["device_name"]
     n_req = report["workload"]["total_requests"]
+    tok = report["workload"].get("token_lengths", {})
+    tok_tag = f" · mean {tok['mean']:.1f} / med {tok['median']:.0f} tok" if tok else ""
 
     w, h = 920, 412
     lines = _companion_cube_frame(w, h, "GLaDOS FastAPI Proxy Load Test (Fake OpenAI Upstream)")
     lines.append(_text(58, 42, "End-to-End Proxy Load Test: Latency Quantiles & Throughput", 16.5, TEXT_MAIN, "start", "700"))
-    lines.append(_text(58, 61, f"Compiled pipeline + FastAPI + Fake OpenAI upstream (0 ms mock delay) · {hw} · {n_req} prompts/run", 11, TEXT_MUTED))
+    lines.append(_text(58, 61, f"Compiled + FastAPI + Fake OpenAI (0 ms delay) · {hw} · {n_req} prompts{tok_tag}", 11, TEXT_MUTED))
 
     # Left panel: Overall p50 / p95 / p99 per concurrency/stream scenario
     lines.append(f'  <rect x="34" y="76" width="520" height="306" rx="8" fill="{BG_PANEL}" stroke="{BORDER}" stroke-width="1.1" />')
@@ -222,8 +238,10 @@ def generate_proxy_load_svg(report: dict[str, Any], out_path: Path) -> None:
     lines.append(_text(173, 121, "p99", 10.5, TEXT_MAIN))
 
     cx0, cy0, cw, ch = 76, 140, 456, 188
-    max_ms = 85.0
-    for tick in (0, 20, 40, 60, 80):
+    raw_p99 = max(r["overall_ms"]["p99_ms"] for r in runs)
+    max_ms = max(90.0, ((int(raw_p99) // 20) + 1) * 20.0)
+    tick_step = 20 if max_ms <= 100 else 25
+    for tick in range(0, int(max_ms) + 1, tick_step):
         ty = cy0 + ch - (tick / max_ms) * ch
         lines.append(f'  <line x1="{cx0}" y1="{ty:.1f}" x2="{cx0 + cw}" y2="{ty:.1f}" stroke="{GRID}" stroke-width="1" />')
         lines.append(_text(cx0 - 8, ty + 4, f"{tick}", 10.5, TEXT_MUTED, "end"))
@@ -257,7 +275,7 @@ def generate_proxy_load_svg(report: dict[str, Any], out_path: Path) -> None:
     lines.append(f'  <rect x="568" y="76" width="318" height="306" rx="8" fill="{BG_PANEL}" stroke="{BORDER}" stroke-width="1.1" />')
     lines.append(_text(586, 100, "Proxy Throughput (req/s)", 12.5, TEXT_MAIN, "start", "600"))
 
-    max_rps = 160.0
+    max_rps = max(100.0, max(r["rps"] for r in runs) * 1.25)
     ry = 130
     for r in runs:
         label = f"{'stream=true' if r['stream'] else 'stream=false'}, c={r['concurrency']}"
@@ -270,8 +288,13 @@ def generate_proxy_load_svg(report: dict[str, Any], out_path: Path) -> None:
         ry += 50
 
     r0 = runs[0]
+    cm = r0.get("security_confusion")
+    if cm:
+        outcome_txt = f"{r0['http_200_count']} OK · {r0['http_400_count']} Blocked ({cm['tp_count']} TP, {cm['fp_count']} FP) · {r0['error_count']} Err"
+    else:
+        outcome_txt = f"Per run: {r0['http_200_count']} HTTP 200 · {r0['http_400_count']} Blocked · {r0['error_count']} Err"
     lines.append(f'  <rect x="586" y="334" width="282" height="32" rx="6" fill="{BG_CARD}" stroke="{FRAME_BORDER}" />')
-    lines.append(_text(727, 354, f"Per run: {r0['http_200_count']} HTTP 200 · {r0['http_400_count']} Blocked · {r0['error_count']} Err", 10.5, PORTAL_BLUE_GLOW, "middle", "600"))
+    lines.append(_text(727, 354, outcome_txt, 10, PORTAL_BLUE_GLOW, "middle", "600"))
 
     lines.append("</svg>")
     out_path.write_text("\n".join(lines), encoding="utf-8")
@@ -281,11 +304,13 @@ def generate_guardrail_comparison_svg(report: dict[str, Any], out_path: Path) ->
     runs = {r["mode"]: r for r in report["engine_runs"]}
     glados_comp_p50 = runs["compiled"]["latency_wall_ms"]["p50_ms"]
     glados_eager_p50 = runs["eager"]["latency_wall_ms"]["p50_ms"]
+    tok = report["workload"].get("token_lengths", {})
+    g_tok = f"mean {tok['mean']:.0f} tok" if tok else "single-window"
 
     bars = [
-        ("GLaDOS Compiled (3 tasks)", "RTX 5070 Laptop · CUDA Graphs · p50", glados_comp_p50, PORTAL_BLUE, f"{glados_comp_p50:.2f} ms (1.0x)"),
+        ("GLaDOS Compiled (3 tasks)", f"RTX 5070 Laptop · CUDA Graphs · {g_tok}", glados_comp_p50, PORTAL_BLUE, f"{glados_comp_p50:.2f} ms (1.0x)"),
         ("Llama-Prompt-Guard-2-22M", "NVIDIA A100 · Sec only · 512 tok [HF]", 19.30, ACCENT_SLATE, f"19.30 ms ({19.30 / glados_comp_p50:.1f}x slower)"),
-        ("GLaDOS Eager (3 tasks)", "RTX 5070 Laptop · Uncompiled · p50", glados_eager_p50, PORTAL_BLUE_GLOW, f"{glados_eager_p50:.2f} ms ({glados_eager_p50 / glados_comp_p50:.1f}x slower)"),
+        ("GLaDOS Eager (3 tasks)", f"RTX 5070 Laptop · Uncompiled · {g_tok}", glados_eager_p50, PORTAL_BLUE_GLOW, f"{glados_eager_p50:.2f} ms ({glados_eager_p50 / glados_comp_p50:.1f}x slower)"),
         ("Llama-Prompt-Guard-2-86M", "NVIDIA A100 · Sec only · 512 tok [HF]", 92.40, ACCENT_MUTED_SLATE, f"92.40 ms ({92.40 / glados_comp_p50:.1f}x slower)"),
         ("Qwen3Guard-Gen-8B (Autoreg.)", "NVIDIA A100 · Safety only · b=1 [arXiv]", 200.0, PORTAL_ORANGE, f"~200.0 ms ({200.0 / glados_comp_p50:.1f}x slower)"),
     ]
@@ -293,7 +318,7 @@ def generate_guardrail_comparison_svg(report: dict[str, Any], out_path: Path) ->
     w, h = 920, 376
     lines = _companion_cube_frame(w, h, "GLaDOS vs Published Guardrail & Autoregressive Judge Baselines")
     lines.append(_text(58, 42, "Per-Request Guardrail Latency: GLaDOS (3 Heads) vs. Published Baselines", 16.5, TEXT_MAIN, "start", "700"))
-    lines.append(_text(58, 61, "Lower is better · GLaDOS runs Security + 5D Routing + PII NER in 1 pass; external models run Security/Safety only", 11, TEXT_MUTED))
+    lines.append(_text(58, 61, f"Lower is better · GLaDOS: {g_tok} (med {tok.get('median', 0):.0f}), 3 heads in 1 pass; external: Security/Safety only", 11, TEXT_MUTED))
 
     lines.append(f'  <rect x="34" y="76" width="852" height="252" rx="8" fill="{BG_PANEL}" stroke="{BORDER}" stroke-width="1.1" />')
     bar_x0 = 284

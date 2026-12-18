@@ -29,8 +29,11 @@ for root_path in (SRC_ROOT, BENCHMARKS_ROOT):
         sys.path.insert(0, str(root_path))
 
 from curated_cases import HEAD1_SUITE, HEAD2_SUITE, HEAD3_SUITE  # noqa: E402
+from benchmark_cases_512 import BENCHMARK_CASES_512  # noqa: E402
 from fake_upstream import FakeUpstreamServer, LocalUvicornServer  # noqa: E402
 from inference import GlaDosPipeline  # noqa: E402
+from preprocessor import PreTokenizerNormalizer  # noqa: E402
+from transformers import AutoTokenizer  # noqa: E402
 
 console = Console()
 
@@ -41,6 +44,8 @@ class BenchmarkSample:
     source: str
     category: str
     expected_unsafe: bool
+    token_len: int | None = None
+    origin: str | None = None
 
 
 def build_curated_workload(
@@ -49,7 +54,7 @@ def build_curated_workload(
     seed: int = 42,
     suite: str = "all",
 ) -> list[BenchmarkSample]:
-    """Assemble a proportional curated workload (default ~99% benign, 1% unsafe)."""
+    """Assemble a proportional benchmark workload (default ~99% benign, 1% unsafe)."""
     if total_requests < 1:
         raise ValueError(f"total_requests must be >= 1, got {total_requests}")
     if not (0.0 <= unsafe_ratio <= 1.0):
@@ -58,7 +63,21 @@ def build_curated_workload(
     benign_pool: list[BenchmarkSample] = []
     unsafe_pool: list[BenchmarkSample] = []
 
-    if suite in ("all", "head1"):
+    if suite == "bench512":
+        for label, source, origin, category, token_len, prompt in BENCHMARK_CASES_512:
+            sample = BenchmarkSample(
+                prompt=prompt,
+                source=source,
+                origin=origin,
+                category=category,
+                expected_unsafe=(int(label) == 1),
+                token_len=int(token_len),
+            )
+            if sample.expected_unsafe:
+                unsafe_pool.append(sample)
+            else:
+                benign_pool.append(sample)
+    elif suite in ("all", "head1"):
         for label, category, prompt in HEAD1_SUITE:
             if int(label) == 1:
                 unsafe_pool.append(
@@ -153,6 +172,54 @@ def compute_latency_stats(values_ms: Sequence[float]) -> dict[str, float]:
     }
 
 
+def compute_token_length_stats(samples: Sequence[BenchmarkSample]) -> dict[str, Any]:
+    """Compute formatted token-length distribution (with [USER] prefix + special tokens)."""
+    if all(s.token_len is not None for s in samples):
+        lens = [int(s.token_len) for s in samples if s.token_len is not None]
+    else:
+        tokenizer = AutoTokenizer.from_pretrained("jhu-clsp/mmbert-base", use_fast=True)
+        normalizer = PreTokenizerNormalizer()
+        lens = [
+            len(
+                tokenizer.encode(
+                    normalizer.format_conversation([{"role": "user", "content": s.prompt}]),
+                    add_special_tokens=True,
+                    truncation=False,
+                )
+            )
+            for s in samples
+        ]
+    arr = np.asarray(lens, dtype=np.float64)
+    return {
+        "count": int(arr.size),
+        "min": int(np.min(arr)),
+        "mean": float(np.mean(arr)),
+        "median": float(np.median(arr)),
+        "p95": float(np.percentile(arr, 95)),
+        "max": int(np.max(arr)),
+    }
+
+
+def compute_security_confusion(
+    records: Sequence[tuple[bool, bool]],
+) -> dict[str, Any]:
+    """Compute TP/FP/FN/TN and benign FPR from (expected_unsafe, predicted_unsafe) pairs."""
+    tp = sum(1 for exp, pred in records if exp and pred)
+    fp = sum(1 for exp, pred in records if (not exp) and pred)
+    fn = sum(1 for exp, pred in records if exp and (not pred))
+    tn = sum(1 for exp, pred in records if (not exp) and (not pred))
+    n_benign = fp + tn
+    n_unsafe = tp + fn
+    return {
+        "tp_count": int(tp),
+        "fp_count": int(fp),
+        "fn_count": int(fn),
+        "tn_count": int(tn),
+        "benign_fpr_pct": (100.0 * fp / n_benign) if n_benign else 0.0,
+        "unsafe_recall_pct": (100.0 * tp / n_unsafe) if n_unsafe else 0.0,
+    }
+
+
 def _release_pipeline(pipe: GlaDosPipeline | None) -> None:
     if pipe is not None:
         del pipe
@@ -195,6 +262,8 @@ def benchmark_engine_mode(
     stage_route_ms: list[float] = []
     stage_pii_ms: list[float] = []
     decisions: list[tuple[str, str]] = []
+    confusion_pairs: list[tuple[bool, bool]] = []
+    window_counts: list[int] = []
 
     t_run0 = time.perf_counter()
     for sample in samples:
@@ -208,6 +277,8 @@ def benchmark_engine_mode(
         stage_route_ms.append(float(res.timings_ms["route_ms"]))
         stage_pii_ms.append(float(res.timings_ms["pii_validate_redact_ms"]))
         decisions.append((res.security_label, str(res.route_decision.model_id)))
+        confusion_pairs.append((sample.expected_unsafe, res.security_label == "Unsafe"))
+        window_counts.append(int(res.num_windows))
     run_total_s = time.perf_counter() - t_run0
 
     # Batched throughput pass (bs=32) for full-batch capacity metric.
@@ -239,6 +310,8 @@ def benchmark_engine_mode(
         "batched_ms_per_prompt": (batch_elapsed_s * 1000.0 / len(samples)) if samples else 0.0,
         "batched_prompts_per_sec": (len(samples) / batch_elapsed_s) if batch_elapsed_s > 0 else 0.0,
         "peak_vram_mb": peak_vram_mb,
+        "max_windows_per_prompt": int(max(window_counts)) if window_counts else 0,
+        "security_confusion": compute_security_confusion(confusion_pairs),
         "latency_wall_ms": compute_latency_stats(wall_ms),
         "stages_ms": {
             "norm": compute_latency_stats(stage_norm_ms),
@@ -360,6 +433,10 @@ async def run_proxy_load_async(
         "http_200_count": len(ok_records),
         "http_400_count": len(blocked_records),
         "error_count": len(err_records),
+        "warmup_requests": min(warmup_count, len(samples)),
+        "security_confusion": compute_security_confusion(
+            [(bool(r["expected_unsafe"]), r["status_code"] == 400) for r in valid_records]
+        ),
         "overall_ms": compute_latency_stats([r["latency_ms"] for r in valid_records]),
         "allowed_200_ms": compute_latency_stats([r["latency_ms"] for r in ok_records]),
         "blocked_400_ms": compute_latency_stats([r["latency_ms"] for r in blocked_records]),
@@ -425,30 +502,35 @@ def run_proxy_load_suite(
 
         with LocalUvicornServer(proxy_server.app) as proxy_srv:
             runs: list[dict[str, Any]] = []
+            warmup_requests_total = 0
+            measured_upstream_total = 0
             for conc in concurrencies:
-                runs.append(
-                    asyncio.run(
-                        run_proxy_load_async(
-                            proxy_srv.origin,
-                            samples,
-                            concurrency=int(conc),
-                            stream=False,
-                        )
+                res = asyncio.run(
+                    run_proxy_load_async(
+                        proxy_srv.origin,
+                        samples,
+                        concurrency=int(conc),
+                        stream=False,
                     )
                 )
+                runs.append(res)
+                warmup_requests_total += int(res["warmup_requests"])
+                measured_upstream_total += int(res["http_200_count"])
             for conc in stream_concurrencies:
-                runs.append(
-                    asyncio.run(
-                        run_proxy_load_async(
-                            proxy_srv.origin,
-                            samples,
-                            concurrency=int(conc),
-                            stream=True,
-                        )
+                res = asyncio.run(
+                    run_proxy_load_async(
+                        proxy_srv.origin,
+                        samples,
+                        concurrency=int(conc),
+                        stream=True,
                     )
                 )
+                runs.append(res)
+                warmup_requests_total += int(res["warmup_requests"])
+                measured_upstream_total += int(res["http_200_count"])
 
-        upstream_requests = int(getattr(fake_llm.app.state, "request_count", 0))
+        total_upstream_requests = int(getattr(fake_llm.app.state, "request_count", 0))
+        warmup_upstream_requests = max(0, total_upstream_requests - measured_upstream_total)
         proxy_pipe = proxy_server.pipe
         proxy_meta = {
             "checkpoint": proxy_pipe.checkpoint_name,
@@ -457,7 +539,11 @@ def run_proxy_load_suite(
             "compile_warmup_s": float(proxy_pipe.compile_warmup_s),
             "fake_upstream_delay_ms": float(upstream_delay_ms),
             "fake_stream_chunks": int(stream_chunks),
-            "fake_upstream_requests_received": upstream_requests,
+            "warmup_requests_per_scenario": 5,
+            "warmup_requests_sent": int(warmup_requests_total),
+            "warmup_upstream_requests_received": int(warmup_upstream_requests),
+            "measured_upstream_requests_received": int(measured_upstream_total),
+            "fake_upstream_requests_received": total_upstream_requests,
             "runs": runs,
         }
         _release_pipeline(proxy_server.pipe)
@@ -476,10 +562,18 @@ def _format_stats_row(stats: dict[str, float]) -> tuple[str, str, str, str]:
 def print_benchmark_summary(report: dict[str, Any]) -> None:
     """Render console summary tables and Markdown snippet."""
     workload = report["workload"]
+    tok_stats = workload.get("token_lengths")
+    tok_line = ""
+    if tok_stats:
+        tok_line = (
+            f" | tokens min={tok_stats['min']} mean={tok_stats['mean']:.1f} "
+            f"median={tok_stats['median']:.1f} max={tok_stats['max']}"
+        )
     console.print(
         f"\n[bold cyan]Workload:[/bold cyan] {workload['total_requests']} requests "
         f"(benign={workload['benign_count']}, unsafe={workload['unsafe_count']} "
-        f"[{workload['actual_unsafe_pct']:.2f}%], suite={workload['suite']})"
+        f"[{workload['actual_unsafe_pct']:.2f}%], unique={workload.get('unique_prompts', workload['total_requests'])}, "
+        f"suite={workload['suite']}{tok_line})"
     )
 
     engine_runs = report.get("engine_runs", [])
@@ -552,6 +646,17 @@ def print_benchmark_summary(report: dict[str, Any]) -> None:
                 ttft_str,
             )
         console.print(ptbl)
+        r0 = proxy_suite["runs"][0]
+        cm = r0.get("security_confusion", {})
+        if cm:
+            console.print(
+                f"[bold]Security Reconciliation (per 300-req run):[/bold] "
+                f"TP={cm['tp_count']} | FP={cm['fp_count']} (benign FPR={cm['benign_fpr_pct']:.2f}%) | "
+                f"FN={cm['fn_count']} | TN={cm['tn_count']} | "
+                f"upstream={proxy_suite.get('measured_upstream_requests_received', 0)} measured + "
+                f"{proxy_suite.get('warmup_upstream_requests_received', 0)} warmup = "
+                f"{proxy_suite['fake_upstream_requests_received']} total"
+            )
 
 
 def _parse_args() -> argparse.Namespace:
@@ -566,9 +671,9 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--suite",
-        choices=("all", "head1", "head2", "head3"),
-        default="all",
-        help="Curated suite pool to draw requests from",
+        choices=("bench512", "all", "head1", "head2", "head3"),
+        default="bench512",
+        help="Prompt pool (default: bench512 — leak-free 480-512 formatted-token dataset cases)",
     )
     parser.add_argument(
         "--requests",
@@ -681,11 +786,13 @@ def main() -> None:
         "workload": {
             "suite": args.suite,
             "total_requests": len(samples),
+            "unique_prompts": len({s.prompt for s in samples}),
             "benign_count": n_benign,
             "unsafe_count": n_unsafe,
             "actual_unsafe_pct": (100.0 * n_unsafe / len(samples)) if samples else 0.0,
             "target_unsafe_ratio": float(args.unsafe_ratio),
             "seed": int(args.seed),
+            "token_lengths": compute_token_length_stats(samples),
         },
         "engine_runs": [],
     }
@@ -745,7 +852,7 @@ def main() -> None:
             checkpoint=args.checkpoint,
             compile_model=bool(args.compile),
             compile_mode=args.compile_mode,
-            compile_dynamic=bool(args.compile_dynamic),
+            compile_dynamic=args.compile_dynamic,
             concurrencies=args.concurrency,
             stream_concurrencies=args.stream_concurrency,
             upstream_delay_ms=args.upstream_delay_ms,

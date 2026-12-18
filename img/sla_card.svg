@@ -20,8 +20,8 @@
   </g>
   <rect x="34" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
   <text x="134.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">TARGET SLA</text>
-  <text x="134.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#38BDF8" text-anchor="middle">3.00 ms p50</text>
-  <text x="134.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">4.24 ms p95 · &lt; 10 ms OK</text>
+  <text x="134.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#38BDF8" text-anchor="middle">7.82 ms p50</text>
+  <text x="134.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">8.75 ms p95 · ~495 tok &lt; 10 ms</text>
   <rect x="251" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
   <text x="351.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">BACKBONE</text>
   <text x="351.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#F0F6FC" text-anchor="middle">mmBERT-base</text>
@@ -32,6 +32,6 @@
   <text x="569.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">torch.compile CUDA Graphs</text>
   <rect x="686" y="28" width="200" height="100" rx="8" fill="#131922" stroke="#1F2937" stroke-width="1.1" />
   <text x="786.0" y="54.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#94A3B8" text-anchor="middle">THROUGHPUT</text>
-  <text x="786.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#FF7B00" text-anchor="middle">299.7 req/s</text>
-  <text x="786.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">796.3 MB · 1.08 ms/p (b=32)</text>
+  <text x="786.0" y="85.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="21" font-weight="700" fill="#FF7B00" text-anchor="middle">126.6 req/s</text>
+  <text x="786.0" y="108.0" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#8B949E" text-anchor="middle">1306 MB · 7.21 ms/p (b=32)</text>
 </svg>

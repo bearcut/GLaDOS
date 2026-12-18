@@ -45,7 +45,7 @@ Modern LLM gateways typically choose between **high-latency guardrails**, **Engl
 
 ## What Is GLaDOS?
 
-**GLaDOS** is a non-autoregressive, **natively multilingual** AI security firewall, PII redactor, and cost-aware LLM router designed to sit directly in front of OpenAI-compatible inference endpoints (`3.00 ms` p50, `796.3 MB` VRAM).
+**GLaDOS** is a non-autoregressive, **natively multilingual** AI security firewall, PII redactor, and cost-aware LLM router designed to sit directly in front of OpenAI-compatible inference endpoints (`7.82 ms` p50 / `8.75 ms` p95 at ~495 tokens, `1,306 MB` VRAM).
 
 Powered by a single shared **`jhu-clsp/mmbert-base`** encoder pass (`torch.compile` CUDA Graphs) rather than sequential token generation, GLaDOS executes all three gateway checks simultaneously and supports multiple languages natively (including explicit training on **Devanagari Hindi** and Indian/multilingual datasets):
 
@@ -74,7 +74,7 @@ flowchart LR
 
 ## Features
 
-- **Single-Pass Multi-Head Inspection (`3.00 ms` p50):** Shares one frozen `jhu-clsp/mmbert-base` forward pass (`796.3 MB` VRAM, `torch.compile` CUDA Graphs) across prompt security (`SecurityHead`), 5D complexity routing (`RouterHead` + `ModelRouter`), and token-level PII/secret redaction (`TokenConvNERHead`).
+- **Single-Pass Multi-Head Inspection (`7.82 ms` p50 @ ~495 tok):** Shares one frozen `jhu-clsp/mmbert-base` forward pass (`1,306 MB` VRAM, `torch.compile` CUDA Graphs) across prompt security (`SecurityHead`), 5D complexity routing (`RouterHead` + `ModelRouter`), and token-level PII/secret redaction (`TokenConvNERHead`).
 - **Multilingual & Explicitly Trained on Hindi Corpora:** Built on multilingual `mmbert-base` and explicitly trained on Hindi & Indic datasets — including **Devanagari Hindi** security/injection splits (`sillaannregi_hindi`, `98.58%` test accuracy), `MultiJail` (`10` languages), `rikka_multilingual`, **`maskara_indian_pii`** (`8,000` Indian PAN/Aadhaar/Hinglish rows), and `ai4privacy_openpii` (`4,000` multilingual rows).
 - **Pre-Tokenizer Normalizer & Sliding Window:** Entropy-gated Base64, Hex, URL, and Rot13 decoding (`< 0.05 ms`) paired with configurable overlapping sliding-window scanning (`max_context: 512`, `stride: 384`, `overlap: 128`) to catch long-context tail payloads.
 - **Deterministic PII Validation:** Post-processes neural NER spans via Luhn card checksums, IPv4/IPv6 validation, phone digit bounds, email syntax checks, optional strict Indian PAN / 12-digit Aadhaar Verhoeff checksums, and per-entity confidence thresholds (`PIIValidator`).
@@ -97,10 +97,12 @@ flowchart LR
 
 ## Benchmarks
 
-All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** (`PyTorch 2.14.1+cu130`, `bfloat16`) over **300 curated prompts** (297 benign / 3 unsafe, 1.00% unsafe mix from [benchmarks/curated_cases.py](benchmarks/curated_cases.py)).
+All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** (`PyTorch 2.14.1+cu130`, `bfloat16`, verified via `torch.__version__`) over **300 unique leak-free dataset prompts** (`297` benign / `3` unsafe = `1.00%`, from [benchmarks/benchmark_cases_512.py](benchmarks/benchmark_cases_512.py)). Every prompt fits in a **single 512-token CUDA Graph bucket** (`max_windows_per_prompt=1`, zero sliding-window splits):
 
+- **Formatted token lengths** (after `[USER] ` prefix + `[CLS]`/`[SEP]`): **`mean = 495.0` · `median = 495.0` · `min = 441` · `p95 = 510.1` · `max = 512` tokens**
+- **Sources:** local held-out `test.parquet` splits (`security`, `routing`, `pii`) topped up via Hugging Face streaming (`ultrachat_200k` `test_sft`, `Nemotron-PII`, `neuralchemy`) deduplicated against all `64,036` `train.parquet` hashes. *(Short unit/adversarial tests for `dry_run_suite.py` remain in [benchmarks/curated_cases.py](benchmarks/curated_cases.py), mean `29.3` / median `23.0` benign tokens.)*
 - **Raw benchmark dataset:** [benchmarks/latency_report.json](benchmarks/latency_report.json)
-- **Run command:** `benchmarks/latency_benchmarks.py`
+- **Run command:** `python benchmarks/latency_benchmarks.py --suite bench512`
 
 ### 1. GLaDOS vs. Published Guardrails
 
@@ -109,16 +111,16 @@ All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** 
 </p>
 
 >**Note:-**
-External latencies reflect published A100 security-only benchmarks; GLaDOS numbers are measured on RTX 5070 Laptop GPU running all three heads in a single pass.
+External latencies reflect published A100 security-only benchmarks at 512 tokens; GLaDOS numbers are measured on an RTX 5070 Laptop GPU at **`mean = 495.0` / `median = 495.0` tokens** running all three heads in a single pass.
 
 <details>
 <summary>Detailed Guardrail Comparison Table &amp; Published Sources</summary>
 
 | Model | Tasks per Pass | Setup | Latency | Source |
 | :--- | :--- | :--- | :---: | :--- |
-| **GLaDOS (Compiled CUDA Graphs)** | Security + 5D Routing + PII NER | RTX 5070 Laptop (b=1) | **3.00 ms** p50 | [latency_report.json](benchmarks/latency_report.json) |
+| **GLaDOS (Compiled CUDA Graphs)** | Security + 5D Routing + PII NER | RTX 5070 Laptop (mean 495 tok, b=1) | **7.82 ms** p50 | [latency_report.json](benchmarks/latency_report.json) |
 | Llama-Prompt-Guard-2-22M | Security only | NVIDIA A100 (512 tok, b=1) | 19.30 ms | [Hugging Face](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-22M) |
-| **GLaDOS (Eager Baseline)** | Security + 5D Routing + PII NER | RTX 5070 Laptop (b=1) | 21.34 ms p50 | [latency_report.json](benchmarks/latency_report.json) |
+| **GLaDOS (Eager Baseline)** | Security + 5D Routing + PII NER | RTX 5070 Laptop (mean 495 tok, b=1) | 20.00 ms p50 | [latency_report.json](benchmarks/latency_report.json) |
 | Llama-Prompt-Guard-2-86M | Security only | NVIDIA A100 (512 tok, b=1) | 92.40 ms | [Hugging Face](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M) |
 | Qwen3Guard-Gen-8B *(Autoreg.)* | Safety only | NVIDIA A100 (b=1) | ~200.0 ms | [arXiv:2510.14276](https://arxiv.org/abs/2510.14276) |
 
@@ -135,31 +137,31 @@ External latencies reflect published A100 security-only benchmarks; GLaDOS numbe
 
 | Mode | p50 / p95 / p99 (b=1) | b=1 RPS | b=32 Throughput | Warmup | Peak VRAM | Source |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| Eager (`off`) | 21.34 / 62.76 / 66.58 ms | 38.0 | 2.17 ms/p (460.5/s) | 1.05 s | 1157.0 MB | [Eager JSON](benchmarks/latency_report.json#L17-L92) |
-| **Compiled** (`reduce-overhead`) | **3.00 / 4.24 / 15.97 ms** | **299.7** | **1.08 ms/p** (927.2/s) | 32.13 s | **796.3 MB** | [Compiled JSON](benchmarks/latency_report.json#L95-L170) |
+| Eager (`off`) | 20.00 / 28.50 / 29.96 ms | 46.8 | 11.31 ms/p (88.5/s) | 1.58 s | 2792.9 MB | [Eager JSON](benchmarks/latency_report.json#L26-L111) |
+| **Compiled** (`reduce-overhead`) | **7.82 / 8.75 / 9.36 ms** | **126.6** | **7.21 ms/p** (138.7/s) | 31.74 s | **1305.9 MB** | [Compiled JSON](benchmarks/latency_report.json#L112-L197) |
 
-- **Speedup & Parity:** **7.10×** `p50` speedup · 99.67% security match · 99.33% route match ([Parity JSON](benchmarks/latency_report.json#L172-L176)).
+- **Speedup & Parity:** **2.56×** `p50` speedup · **100.00%** security match · 98.67% route match ([Parity JSON](benchmarks/latency_report.json#L199-L203)).
 
 | Mode &amp; Stage | min | mean | p50 | p90 | p95 | p99 | max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Eager — Total (wall)** | 15.66 | 26.34 | 21.34 | 50.70 | 62.76 | 66.58 | 379.27 |
-| Eager — `norm` | 0.008 | 0.032 | 0.026 | 0.048 | 0.059 | 0.101 | 0.410 |
-| Eager — `tok` | 0.141 | 0.358 | 0.331 | 0.540 | 0.650 | 0.786 | 1.007 |
-| Eager — `model_heads` | 15.33 | 25.67 | 20.64 | 49.93 | 61.98 | 65.55 | 378.37 |
-| Eager — `route` | 0.056 | 0.132 | 0.121 | 0.211 | 0.251 | 0.293 | 0.338 |
-| Eager — `pii_validate_redact` | 0.014 | 0.044 | 0.033 | 0.078 | 0.102 | 0.157 | 0.363 |
-| **Compiled — Total (wall)** | 2.38 | 3.34 | **3.00** | 3.81 | **4.24** | 15.97 | 20.04 |
-| Compiled — `norm` | 0.006 | 0.017 | 0.014 | 0.023 | 0.027 | 0.044 | 0.358 |
-| Compiled — `tok` | 0.115 | 0.208 | 0.190 | 0.309 | 0.352 | 0.398 | 0.563 |
-| Compiled — `model_heads` | 2.11 | 2.98 | **2.65** | 3.39 | **3.86** | 15.50 | 19.41 |
-| Compiled — `route` | 0.043 | 0.052 | 0.048 | 0.062 | 0.081 | 0.110 | 0.171 |
-| Compiled — `pii_validate_redact` | 0.011 | 0.024 | 0.018 | 0.046 | 0.060 | 0.087 | 0.127 |
+| **Eager — Total (wall)** | 16.71 | 21.36 | 20.00 | 28.08 | 28.50 | 29.96 | 39.34 |
+| Eager — `norm` | 0.062 | 0.157 | 0.158 | 0.201 | 0.221 | 0.252 | 0.341 |
+| Eager — `tok` | 0.640 | 1.149 | 1.144 | 1.393 | 1.462 | 1.794 | 1.870 |
+| Eager — `model_heads` | 15.12 | 19.55 | 18.19 | 26.22 | 26.61 | 27.94 | 37.32 |
+| Eager — `route` | 0.060 | 0.095 | 0.091 | 0.119 | 0.128 | 0.169 | 0.261 |
+| Eager — `pii_validate_redact` | 0.105 | 0.186 | 0.177 | 0.241 | 0.265 | 0.316 | 0.586 |
+| **Compiled — Total (wall)** | 6.96 | 7.90 | **7.82** | 8.46 | **8.75** | **9.36** | 10.35 |
+| Compiled — `norm` | 0.052 | 0.149 | 0.153 | 0.192 | 0.202 | 0.242 | 0.308 |
+| Compiled — `tok` | 0.445 | 1.019 | 1.007 | 1.233 | 1.339 | 1.688 | 1.963 |
+| Compiled — `model_heads` | 5.86 | 6.27 | **6.22** | 6.56 | **6.79** | **7.22** | 8.11 |
+| Compiled — `route` | 0.044 | 0.058 | 0.053 | 0.074 | 0.086 | 0.117 | 0.158 |
+| Compiled — `pii_validate_redact` | 0.102 | 0.166 | 0.159 | 0.213 | 0.239 | 0.289 | 0.331 |
 
 </details>
 
 ### 3. End-to-End Proxy Load Test (`src/proxy/server.py` → Fake OpenAI Upstream)
 
-Measured against [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) (0.0 ms artificial delay, 6 SSE chunks when `stream=true`, `TCP_NODELAY` enabled). Per 300-request pass: 285 forwarded (`HTTP 200`, 1,160 total upstream requests), 15 blocked (`HTTP 400`), 0 errors.
+Measured against [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) (0.0 ms artificial delay, 6 SSE chunks when `stream=true`, `TCP_NODELAY` enabled). Per 300-request pass: **296 forwarded (`HTTP 200`) · 4 blocked (`HTTP 400`) · 0 errors** — reconciled as **`TP = 3` (100% unsafe recall), `FP = 1` (`0.34%` benign FPR), `FN = 0`, `TN = 296`**. Upstream received **`1,184` measured requests** (`4 × 296`) + **`20` warmup requests** (`4 × 5`) = **`1,204` total**.
 
 <p align="center">
   <img src="img/proxy_load_benchmarks.svg" alt="End-to-End Proxy Load Test Latency Quantiles and Throughput" width="900" />
@@ -170,17 +172,17 @@ Measured against [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) (0.0
 
 | Scenario | Duration | RPS | Overall p50 | Overall p95 | Overall p99 | Source |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `stream=false`, conc=1 | 2.20 s | **136.5** | **6.69 ms** | **8.73 ms** | 19.46 ms | [JSON](benchmarks/latency_report.json#L186-L225) |
-| `stream=false`, conc=4 | 2.53 s | 118.6 | 30.16 ms | 65.90 ms | 75.83 ms | [JSON](benchmarks/latency_report.json#L226-L265) |
-| `stream=true`, conc=1 | 3.35 s | 89.6 | 10.86 ms | 14.78 ms | 15.98 ms | [JSON](benchmarks/latency_report.json#L266-L325) |
-| `stream=true`, conc=4 | 3.25 s | 92.3 | 43.59 ms | 48.58 ms | 50.87 ms | [JSON](benchmarks/latency_report.json#L326-L386) |
+| `stream=false`, conc=1 | 3.76 s | 79.8 | **12.12 ms** | **14.36 ms** | 23.79 ms | [JSON](benchmarks/latency_report.json#L217-L265) |
+| `stream=false`, conc=4 | 3.57 s | **84.1** | 46.48 ms | 51.06 ms | 82.41 ms | [JSON](benchmarks/latency_report.json#L266-L314) |
+| `stream=true`, conc=1 | 5.06 s | 59.3 | 16.51 ms | 20.14 ms | 21.64 ms | [JSON](benchmarks/latency_report.json#L315-L383) |
+| `stream=true`, conc=4 | 4.01 s | 74.7 | 52.88 ms | 60.23 ms | 63.37 ms | [JSON](benchmarks/latency_report.json#L384-L450) |
 
 | Scenario | min / mean / max | Allowed 200 (p50 / p95 / p99) | Blocked 400 (p50 / p95 / p99) | Stream TTFT 200 (p50 / p95 / p99) |
 | :--- | :---: | :---: | :---: | :---: |
-| `stream=false`, c=1 | 4.45 / 7.31 / 29.63 | 6.73 / 8.78 / 20.57 | 5.39 / 6.68 / 7.53 | — |
-| `stream=false`, c=4 | 16.19 / 33.55 / 86.17 | 30.34 / 65.88 / 76.28 | 27.36 / 49.47 / 69.65 | — |
-| `stream=true`, c=1 | 4.62 / 11.12 / 17.99 | 10.92 / 14.79 / 16.06 | 6.09 / 9.73 / 10.36 | **8.31 / 12.27 / 13.04** |
-| `stream=true`, c=4 | 17.44 / 43.15 / 53.15 | 43.74 / 48.59 / 50.92 | 35.96 / 38.15 / 38.92 | 39.86 / 44.77 / 46.85 |
+| `stream=false`, c=1 | 8.43 / 12.52 / 24.26 | 12.13 / 14.38 / 23.80 | 10.00 / 10.12 / 10.14 | — |
+| `stream=false`, c=4 | 19.94 / 47.33 / 102.76 | 46.54 / 51.06 / 82.53 | 43.87 / 45.09 / 45.23 | — |
+| `stream=true`, c=1 | 10.52 / 16.82 / 23.79 | 16.53 / 20.14 / 21.65 | 11.74 / 11.83 / 11.83 | **13.95 / 17.82 / 18.63** |
+| `stream=true`, c=4 | 29.90 / 53.21 / 64.52 | 52.93 / 60.28 / 63.39 | 46.16 / 48.88 / 49.22 | 49.39 / 55.92 / 59.11 |
 
 </details>
 
@@ -206,7 +208,7 @@ GLaDOS executes all three modular heads in a single frozen-backbone pass with ze
 
 - **Frozen backbone over joint multi-task fine-tuning:** Only Head 1 adapts the top 6 layers (+ `final_norm`) of `mmbert-base`; Heads 2 and 3 freeze the entire encoder. This buys fast, modular head iteration and **0% cross-head drift** when retraining routing or PII, at the cost of a small accuracy ceiling compared to joint end-to-end training.
 - **`ScalarMix` + `Conv1d` + 12-class `IO` tagging (no CRF / BIO):** Blending the last 7 encoder layers (`ScalarMix` with per-layer `LayerNorm`, equalizing pre-`final_norm` scales) feeds lexical/orthographic cues from upper-middle layers into a lightweight 2-layer `Conv1d` head. Dropping explicit `B-` tags and CRF decoding avoids mid-span `B-` splits and transition-matrix latency while keeping identical redaction spans (`io_tags_to_bio()` runs only at eval time).
-- **Serving & compilation bottlenecks:** Bucketed CUDA Graphs pay a **`32.13 s` warmup cost** at startup before hitting `3.00 ms` p50, and FastAPI has **no dynamic micro-batching** yet—concurrent requests queue behind the single-request engine lock (`stream=false` p50 rises from `6.69 ms` at `c=1` to `30.16 ms` at `c=4`; `stream=true` from `10.86 ms` to `43.59 ms`).
+- **Serving & compilation bottlenecks:** Bucketed CUDA Graphs pay a **`31.74 s` warmup cost** at startup before hitting `7.82 ms` p50 (`9.36 ms` p99) at ~495 tokens, and FastAPI has **no dynamic micro-batching** yet—concurrent requests queue behind the single-request engine lock (`stream=false` p50 rises from `12.12 ms` at `c=1` to `46.48 ms` at `c=4`; `stream=true` from `16.51 ms` to `52.88 ms`).
 - **Prompt scope & false-positive limits:** Inspection is currently **single-turn user-prompt only** (`[USER] `)—system prompts, retrieved RAG chunks, and untrusted tool outputs are out of scope (and Head 1 can still false-positive on open-ended phrasing). Head 3's raw **`6.35%` clean-negative PII FPR** (`56 / 882` zero-span test rows; `3.00%` code, `7.00%` chat) and lower raw precision on `API_KEY` (`0.5452`) / `PASSWORD` (`0.6687`) are typically triggered by PR/order/tracking IDs, ports/version strings, or phone-like numbers, which is why `PIIValidator` checksums and confidence thresholds run in front of redaction.
 
 ---
@@ -274,7 +276,7 @@ python src/training/pii/train_head3.py
 
 - [x] **Single-pass 3-head engine:** Security classification, 5D complexity routing, and 11-class PII NER running over one shared `mmbert-base` forward pass
 - [x] **Multilingual & Hindi training:** Explicit training on Devanagari Hindi, Indian PAN/Aadhaar PII, and cross-lingual jailbreak corpora alongside English benchmarks
-- [x] **Bucketed CUDA Graphs (< 10 ms SLA):** Dual `batch=1` `reduce-overhead` and `batch>1` compiled execution delivering `3.00 ms` p50 and `4.24 ms` p95
+- [x] **Bucketed CUDA Graphs (< 10 ms SLA):** Dual `batch=1` `reduce-overhead` and `batch>1` compiled execution delivering `7.82 ms` p50 / `8.75 ms` p95 / `9.36 ms` p99 at ~495 tokens
 - [x] **Deterministic PII validator:** Luhn card checksums, strict IPv4/IPv6 checks, phone/email syntax bounds, and optional PAN/Aadhaar Verhoeff validation
 - [x] **Cost-aware tier router:** Vectorized `ModelRouter` picking downstream LLMs in `< 0.015 ms` with grouped YAML models and automatic `429`/`5xx` fallback
 - [x] **OpenAI-compatible SSE proxy & load suite:** Streaming `/v1/chat/completions`, `/v1/models`, mock upstream server, and curated `p50`/`p95`/`p99` benchmarks
