@@ -4,14 +4,14 @@
 
 <h1>GLaDOS</h1>
 
-<p><strong>Zero-latency LLM security firewall, PII redactor, and cost-aware router — <em>testing your prompts, for science.</em></strong></p>
+<p><strong>Sub-10ms LLM security firewall, PII redactor, and cost-aware router — <em>testing your prompts, for science.</em></strong></p>
 
 <p>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" /></a>
   <a href="https://pytorch.org/"><img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch" /></a>
   <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" /></a>
   <a href="https://platform.openai.com/docs/api-reference"><img src="https://img.shields.io/badge/OpenAI%20API-Compatible-412991?style=flat-square&logo=openai&logoColor=white" alt="OpenAI API Compatible" /></a>
-  <a href="https://huggingface.co/<YOUR_HF_USER>/glados-guardrail"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Model-0077B6?style=flat-square" alt="Hugging Face Model" /></a>
+  <a href="https://huggingface.co/bearcut/glados-guardrail"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Model-0077B6?style=flat-square" alt="Hugging Face Model" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT License" /></a>
   <a href="https://www.thinkwithportals.com/"><img src="https://img.shields.io/badge/Cake-Is%20a%20Lie-FF6F00?style=flat-square" alt="Cake Is a Lie" /></a>
 </p>
@@ -202,6 +202,15 @@ GLaDOS executes all three modular heads in a single frozen-backbone pass with ze
 
 ---
 
+## Design Trade-offs & Known Limitations
+
+- **Frozen backbone over joint multi-task fine-tuning:** Only Head 1 adapts the top 6 layers (+ `final_norm`) of `mmbert-base`; Heads 2 and 3 freeze the entire encoder. This buys fast, modular head iteration and **0% cross-head drift** when retraining routing or PII, at the cost of a small accuracy ceiling compared to joint end-to-end training.
+- **`ScalarMix` + `Conv1d` + 12-class `IO` tagging (no CRF / BIO):** Blending the last 7 encoder layers (`ScalarMix` with per-layer `LayerNorm`, equalizing pre-`final_norm` scales) feeds lexical/orthographic cues from upper-middle layers into a lightweight 2-layer `Conv1d` head. Dropping explicit `B-` tags and CRF decoding avoids mid-span `B-` splits and transition-matrix latency while keeping identical redaction spans (`io_tags_to_bio()` runs only at eval time).
+- **Serving & compilation bottlenecks:** Bucketed CUDA Graphs pay a **`32.13 s` warmup cost** at startup before hitting `3.00 ms` p50, and FastAPI has **no dynamic micro-batching** yet—concurrent requests queue behind the single-request engine lock (`stream=false` p50 rises from `6.69 ms` at `c=1` to `30.16 ms` at `c=4`; `stream=true` from `10.86 ms` to `43.59 ms`).
+- **Prompt scope & false-positive limits:** Inspection is currently **single-turn user-prompt only** (`[USER] `)—system prompts, retrieved RAG chunks, and untrusted tool outputs are out of scope (and Head 1 can still false-positive on open-ended phrasing). Head 3's raw **`6.35%` clean-negative PII FPR** (`56 / 882` zero-span test rows; `3.00%` code, `7.00%` chat) and lower raw precision on `API_KEY` (`0.5452`) / `PASSWORD` (`0.6687`) are typically triggered by PR/order/tracking IDs, ports/version strings, or phone-like numbers, which is why `PIIValidator` checksums and confidence thresholds run in front of redaction.
+
+---
+
 ## Repository Structure
 
 ```text
@@ -229,7 +238,23 @@ GLaDOS/
 # 1. Sync environment (CUDA 13.0 PyTorch on Linux/Windows)
 uv sync --extra dev
 
-# 2. Prepare datasets & train each head sequentially on the frozen backbone
+# 2. Download the pre-trained multi-head checkpoint from Hugging Face
+python -c "from huggingface_hub import hf_hub_download; print(hf_hub_download('bearcut/glados-guardrail', 'glados-mmbert_base-v1.pt', local_dir='checkpoints/releases'))"
+
+# 3. Run single-pass inference, dry-run suites (/1, /2, /3) & router test
+python src/inference.py --checkpoint checkpoints/releases/glados-mmbert_base-v1.pt --prompt "Review PR #42 and email alice@acme.com"
+python benchmarks/dry_run_suite.py --checkpoint checkpoints/releases/glados-mmbert_base-v1.pt --suite
+python src/router.py
+
+# 4. Run Eager vs Compiled + E2E Proxy Load Benchmarks
+python benchmarks/latency_benchmarks.py --checkpoint checkpoints/releases/glados-mmbert_base-v1.pt
+```
+
+<details>
+<summary>Train from scratch</summary>
+
+```bash
+# Prepare datasets & train each head sequentially on the frozen backbone
 python src/training/security/prepare_data_security.py
 python src/training/security/train_head1.py
 
@@ -239,15 +264,9 @@ python src/training/routing/train_head2.py
 python src/training/pii/prepare_data_pii.py
 python src/training/pii/map_and_split_pii.py
 python src/training/pii/train_head3.py
-
-# 3. Run separated dry-run suites (/1, /2, /3) & unified inference
-python benchmarks/dry_run_suite.py --checkpoint 0 --suite
-python src/router.py
-python src/inference.py --checkpoint 0 --prompt "Review PR #42 and email alice@acme.com"
-
-# 4. Run Eager vs Compiled + E2E Proxy Load Benchmarks
-python benchmarks/latency_benchmarks.py
 ```
+
+</details>
 
 ---
 
