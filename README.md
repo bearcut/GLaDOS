@@ -30,19 +30,31 @@
 
 ---
 
-## Project Goal
+## What Is GLaDOS?
 
-**GlaDos** is a non-autoregressive security firewall and compute-tier router designed to sit directly in front of LLM inference endpoints.
+**GLaDOS** is a non-autoregressive, **natively multilingual** AI security firewall, PII redactor, and cost-aware LLM router designed to sit directly in front of OpenAI-compatible inference endpoints (`3.00 ms` p50, `796.3 MB` VRAM).
 
-Autoregressive "LLM-as-a-Judge" guardrails (e.g., Llama-Guard) inspect traffic sequentially, adding **300–800 ms** of latency and doubling compute cost per request. GlaDos replaces sequential token generation with a **single parallel encoder pass** (`jhu-clsp/mmbert-base`) paired with lightweight task heads reading the shared hidden states:
+Powered by a single shared **`jhu-clsp/mmbert-base`** encoder pass (`torch.compile` CUDA Graphs) rather than sequential token generation, GLaDOS executes all three gateway checks simultaneously and supports multiple languages natively (including explicit training on **Devanagari Hindi** and Indian/multilingual datasets):
 
-1. **Head 1 — Text Security (`SecurityHead`, Complete):** Detects text-based prompt injections (direct overrides, confidential/system-prompt extraction, Base64/Hex/Rot13/URL-obfuscated attacks) and direct illicit user requests while preserving benign code/CLI and sensitive-topic prompts.
-2. **Head 2 — 5D Complexity Router (`RouterHead` + `ModelRouter`, Complete):** Predicts 5 continuous prompt complexity dimensions (`creativity_scope`, `reasoning`, `constraint_ct`, `domain_knowledge`, `contextual_knowledge`) from `[CLS]` and routes requests across downstream LLMs via asymmetric capability-deficit + log-cost optimization.
-3. **Head 3 — Token-Level PII & Secret Redaction (`TokenConvNERHead`):** Flags sensitive tokens across 11 PII/secret categories (`12`-class `IO` tagging with a 7-layer `ScalarMix` and 2-layer `Conv1d`), gated by deterministic `PIIValidator` checks (Luhn, regex, IPv4/v6, confidence thresholding).
+1. **Head 1 — Prompt Security (`SecurityHead`):** Flags direct/indirect prompt injections, confidential extraction attempts, and Base64/Hex/Rot13/URL-encoded attacks alongside direct illicit requests across English and multilingual/Hindi inputs.
+2. **Head 2 — 5D Complexity Router (`RouterHead` + `ModelRouter`):** Predicts a 5D continuous complexity profile (`creativity_scope`, `reasoning`, `constraint_ct`, `domain_knowledge`, `contextual_knowledge`) from `[CLS]` and selects the lowest-loss downstream LLM via squared capability-deficit + log-cost optimization.
+3. **Head 3 — Token-Level PII & Secret Redaction (`TokenConvNERHead`):** Locates 11 sensitive entity classes (`12`-class `IO` tagging with a 7-layer `ScalarMix` + 2-layer `Conv1d`), verified by deterministic `PIIValidator` rules (Luhn card checksums, IPv4/IPv6, phone bounds, email syntax, optional PAN/Aadhaar Verhoeff) before prompts leave the proxy.
 
 ---
 
-## Pipeline Architecture
+## The Problem We Are Solving
+
+Modern LLM gateways typically choose between **high-latency guardrails**, **English-only classifiers**, or **blind pass-through proxies**:
+
+- **Autoregressive Judge Overhead:** Running causal "LLM-as-a-Judge" guardrails sequentially adds heavy latency (`~200 ms+` even for a single safety check on datacenter GPUs like A100) — and requires separate inference calls if you also need prompt complexity routing and structured PII redaction.
+- **Multilingual Blind Spots & Obfuscation:** Most open-source classifiers rely on English-only encoders, breaking on non-Latin prompts (such as Devanagari Hindi), multilingual inputs, and simple Base64/Hex/Rot13 encoding tricks.
+- **Wasted Frontier Spend & Secret Leakage:** Forwarding every prompt directly to an expensive frontier model burns budget on trivial queries while exposing raw API keys, payment cards, and government IDs upstream.
+
+**GLaDOS** solves all three in **one parallel forward pass** under `10 ms` on a single 8 GB consumer GPU.
+
+---
+
+## How It Works (Single-Pass Architecture)
 
 ```mermaid
 flowchart LR
@@ -59,7 +71,7 @@ flowchart LR
 
 ---
 
-## Current Project State
+## Module Status & Implementation Breakdown
 
 | Component | Status | Implementation & Notes |
 | :--- | :---: | :--- |
