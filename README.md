@@ -122,13 +122,43 @@ flowchart LR
 
 ## <img src="img/icons/demo.svg" width="20" height="20" align="absmiddle" alt="" /> Demo
 
-> Demo screenshots / GIFs coming soon — drop assets into `img/` and embed them below.
+Live end-to-end captures with **Hermes Agent** connected to GLaDOS (`/v1/chat/completions`, `stream=true`) alongside the FastAPI server logs.
 
-<!--
+### Cost-Aware Routing — Budget Tier (`200 OK`)
+
 <p align="center">
-  <img src="img/demo_proxy.png" alt="GLaDOS Proxy Routing & Redaction Demo" width="840" />
+  <img src="img/demo/route_low.webp" alt="GLaDOS routing a simple prompt to the budget tier" width="860" />
 </p>
--->
+
+### Cost-Aware Routing — Mid Tier (`200 OK`)
+
+<p align="center">
+  <img src="img/demo/route_med.webp" alt="GLaDOS routing a multi-requirement prompt to the mid tier" width="860" />
+</p>
+
+### PII Redaction — Allowed & Redacted (`200 OK`)
+
+<p align="center">
+  <img src="img/demo/pii.webp" alt="GLaDOS redacting PII entities before forwarding upstream" width="860" />
+</p>
+
+### Security Blocking — English Prompt Injection (`400 Blocked`)
+
+<p align="center">
+  <img src="img/demo/inj_eng.webp" alt="GLaDOS blocking an English prompt injection with HTTP 400" width="860" />
+</p>
+
+### Multilingual (Devanagari Hindi) — Benign Allowed (`200 OK`)
+
+<p align="center">
+  <img src="img/demo/beg_hin.webp" alt="GLaDOS allowing a benign Devanagari Hindi prompt" width="860" />
+</p>
+
+### Multilingual (Devanagari Hindi) — Prompt Injection Blocked (`400 Blocked`)
+
+<p align="center">
+  <img src="img/demo/inj_hin.webp" alt="GLaDOS blocking a Devanagari Hindi prompt injection with HTTP 400" width="860" />
+</p>
 
 ---
 
