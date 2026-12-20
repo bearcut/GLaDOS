@@ -257,6 +257,12 @@ async def get_response(request: ChatCompletionRequest, raw_request: Request):
     base_payload["messages"] = outgoing_messages
     if extras:
         base_payload["extra_body"] = extras
+    if request.stream:
+        # Prevent upstream proxies/CDNs from gzip/zstd-buffering SSE frames until stream end.
+        base_payload["extra_headers"] = {
+            "Accept-Encoding": "identity",
+            "Cache-Control": "no-cache",
+        }
 
     upstream = None
     selected_model = candidate_models[0][0]
@@ -300,11 +306,73 @@ async def get_response(request: ChatCompletionRequest, raw_request: Request):
     }
 
     if request.stream:
+        upstream_resp = getattr(upstream, "response", None)
+        if upstream_resp is not None and hasattr(upstream_resp, "headers"):
+            resp_headers = upstream_resp.headers
+            logger.info(
+                "[GLaDOS] stream upstream model=%s status=%s content-type=%s content-encoding=%s transfer-encoding=%s",
+                selected_model,
+                getattr(upstream_resp, "status_code", "?"),
+                resp_headers.get("content-type", "?"),
+                resp_headers.get("content-encoding", "none"),
+                resp_headers.get("transfer-encoding", "none"),
+            )
+
+        def _serialize_stream_chunk(chunk: Any) -> str:
+            # Preserve OpenAI SSE explicit nulls (e.g. finish_reason: null) on real Pydantic chunks.
+            if isinstance(chunk, BaseModel):
+                return chunk.model_dump_json(exclude_unset=True)
+            return chunk.model_dump_json(exclude_none=True)
+
         async def stream_response():
+            chunk_count = 0
             try:
-                async for chunk in upstream:
-                    yield f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+                if hasattr(upstream, "__aiter__"):
+                    async for chunk in upstream:
+                        chunk_count += 1
+                        yield f"data: {_serialize_stream_chunk(chunk)}\n\n"
+                else:
+                    # Upstream ignored stream=true and returned a full ChatCompletion object.
+                    logger.warning(
+                        "[GLaDOS] upstream model=%s returned non-streaming %s for stream=true; converting to SSE",
+                        selected_model,
+                        type(upstream).__name__,
+                    )
+                    data = upstream.model_dump() if hasattr(upstream, "model_dump") else dict(upstream)
+                    base_meta = {
+                        "id": data.get("id", "chatcmpl-glados"),
+                        "object": "chat.completion.chunk",
+                        "created": data.get("created", 0),
+                        "model": data.get("model", selected_model),
+                    }
+                    choices = data.get("choices") or []
+                    if choices:
+                        ch0 = choices[0]
+                        msg = ch0.get("message") or {}
+                        delta: dict[str, Any] = {}
+                        for key in ("role", "content", "reasoning_content", "tool_calls", "refusal"):
+                            if msg.get(key) is not None:
+                                delta[key] = msg[key]
+                        synth = {
+                            **base_meta,
+                            "choices": [
+                                {
+                                    "index": ch0.get("index", 0),
+                                    "delta": delta,
+                                    "finish_reason": ch0.get("finish_reason", "stop"),
+                                }
+                            ],
+                        }
+                        if data.get("usage") is not None:
+                            synth["usage"] = data["usage"]
+                        chunk_count = 1
+                        yield f"data: {json.dumps(synth)}\n\n"
                 yield "data: [DONE]\n\n"
+                logger.info(
+                    "[GLaDOS] stream done model=%s chunks=%d",
+                    selected_model,
+                    chunk_count,
+                )
             except APIError as exc:
                 err_payload = {
                     "error": {
@@ -326,7 +394,7 @@ async def get_response(request: ChatCompletionRequest, raw_request: Request):
             stream_response(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache",
+                "Cache-Control": "no-cache, no-transform",
                 "Connection": "keep-alive",
                 "X-Accel-Buffering": "no",
                 **glados_headers,
