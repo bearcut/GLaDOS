@@ -27,13 +27,21 @@
 
 ---
 
-## The Problem We Are Solving
+## <img src="img/icons/problem.svg" width="20" height="20" align="absmiddle" alt="" /> The Problem We Are Solving
 
 Modern LLM gateways typically choose between **high-latency guardrails**, **English-only classifiers**, or **blind pass-through proxies**:
 
-- **Autoregressive Judge Overhead:** Running causal "LLM-as-a-Judge" guardrails sequentially adds heavy latency (`~200 ms+` even for a single safety check on datacenter GPUs like A100) — and requires separate inference calls if you also need prompt complexity routing and structured PII redaction.
-- **Multilingual Blind Spots & Obfuscation:** Most open-source classifiers rely on English-only encoders, breaking on non-Latin prompts (such as Devanagari Hindi), multilingual inputs, and simple Base64/Hex/Rot13 encoding tricks.
-- **Wasted Frontier Spend & Secret Leakage:** Forwarding every prompt directly to an expensive frontier model burns budget on trivial queries while exposing raw API keys, payment cards, and government IDs upstream.
+- **Autoregressive Judge Overhead**
+
+  Running causal "LLM-as-a-Judge" guardrails sequentially adds heavy latency (`~200 ms+` even for a single safety check on datacenter GPUs like A100) — and requires separate inference calls if you also need prompt complexity routing and structured PII redaction.
+
+- **Multilingual Blind Spots & Obfuscation**
+
+  Most open-source classifiers rely on English-only encoders, breaking on non-Latin prompts (such as Devanagari Hindi), multilingual inputs, and simple Base64/Hex/Rot13 encoding tricks.
+
+- **Wasted Frontier Spend & Secret Leakage**
+
+  Forwarding every prompt directly to an expensive frontier model burns budget on trivial queries while exposing raw API keys, payment cards, and government IDs upstream.
 
 **GLaDOS** solves all three in **one parallel forward pass** under `10 ms` on a single 8 GB consumer GPU.
 
@@ -43,19 +51,27 @@ Modern LLM gateways typically choose between **high-latency guardrails**, **Engl
 
 ---
 
-## What Is GLaDOS?
+## <img src="img/icons/overview.svg" width="20" height="20" align="absmiddle" alt="" /> What Is GLaDOS?
 
 **GLaDOS** is a non-autoregressive, **natively multilingual** AI security firewall, PII redactor, and cost-aware LLM router designed to sit directly in front of OpenAI-compatible inference endpoints (`7.82 ms` p50 / `8.75 ms` p95 at ~495 tokens, `1,306 MB` VRAM).
 
 Powered by a single shared **`jhu-clsp/mmbert-base`** encoder pass (`torch.compile` CUDA Graphs) rather than sequential token generation, GLaDOS executes all three gateway checks simultaneously and supports multiple languages natively (including explicit training on **Devanagari Hindi** and Indian/multilingual datasets):
 
-1. **Head 1 — Prompt Security (`SecurityHead`):** Flags direct/indirect prompt injections, confidential extraction attempts, and Base64/Hex/Rot13/URL-encoded attacks alongside direct illicit requests across English and multilingual/Hindi inputs.
-2. **Head 2 — 5D Complexity Router (`RouterHead` + `ModelRouter`):** Predicts a 5D continuous complexity profile (`creativity_scope`, `reasoning`, `constraint_ct`, `domain_knowledge`, `contextual_knowledge`) from `[CLS]` and selects the lowest-loss downstream LLM via squared capability-deficit + log-cost optimization.
-3. **Head 3 — Token-Level PII & Secret Redaction (`TokenConvNERHead`):** Locates 11 sensitive entity classes (`12`-class `IO` tagging with a 7-layer `ScalarMix` + 2-layer `Conv1d`), verified by deterministic `PIIValidator` rules (Luhn card checksums, IPv4/IPv6, phone bounds, email syntax, optional PAN/Aadhaar Verhoeff) before prompts leave the proxy.
+1. **Head 1 — Prompt Security (`SecurityHead`)**
+
+   Flags direct/indirect prompt injections, confidential extraction attempts, and Base64/Hex/Rot13/URL-encoded attacks alongside direct illicit requests across English and multilingual/Hindi inputs.
+
+2. **Head 2 — 5D Complexity Router (`RouterHead` + `ModelRouter`)**
+
+   Predicts a 5D continuous complexity profile (`creativity_scope`, `reasoning`, `constraint_ct`, `domain_knowledge`, `contextual_knowledge`) from `[CLS]` and selects the lowest-loss downstream LLM via squared capability-deficit + log-cost optimization.
+
+3. **Head 3 — Token-Level PII & Secret Redaction (`TokenConvNERHead`)**
+
+   Locates 11 sensitive entity classes (`12`-class `IO` tagging with a 7-layer `ScalarMix` + 2-layer `Conv1d`), verified by deterministic `PIIValidator` rules (Luhn card checksums, IPv4/IPv6, phone bounds, email syntax, optional PAN/Aadhaar Verhoeff) before prompts leave the proxy.
 
 ---
 
-## How It Works (Single-Pass Architecture)
+## <img src="img/icons/architecture.svg" width="20" height="20" align="absmiddle" alt="" /> How It Works (Single-Pass Architecture)
 
 ```mermaid
 flowchart LR
@@ -72,18 +88,39 @@ flowchart LR
 
 ---
 
-## Features
+## <img src="img/icons/features.svg" width="20" height="20" align="absmiddle" alt="" /> Features
 
-- **Single-Pass Multi-Head Inspection (`7.82 ms` p50 @ ~495 tok):** Shares one frozen `jhu-clsp/mmbert-base` forward pass (`1,306 MB` VRAM, `torch.compile` CUDA Graphs) across prompt security (`SecurityHead`), 5D complexity routing (`RouterHead` + `ModelRouter`), and token-level PII/secret redaction (`TokenConvNERHead`).
-- **Multilingual & Explicitly Trained on Hindi Corpora:** Built on multilingual `mmbert-base` and explicitly trained on Hindi & Indic datasets — including **Devanagari Hindi** security/injection splits (`sillaannregi_hindi`, `98.58%` test accuracy), `MultiJail` (`10` languages), `rikka_multilingual`, **`maskara_indian_pii`** (`8,000` Indian PAN/Aadhaar/Hinglish rows), and `ai4privacy_openpii` (`4,000` multilingual rows).
-- **Pre-Tokenizer Normalizer & Sliding Window:** Entropy-gated Base64, Hex, URL, and Rot13 decoding (`< 0.05 ms`) paired with configurable overlapping sliding-window scanning (`max_context: 512`, `stride: 384`, `overlap: 128`) to catch long-context tail payloads.
-- **Deterministic PII Validation:** Post-processes neural NER spans via Luhn card checksums, IPv4/IPv6 validation, phone digit bounds, email syntax checks, optional strict Indian PAN / 12-digit Aadhaar Verhoeff checksums, and per-entity confidence thresholds (`PIIValidator`).
-- **Cost-Aware Tiered LLM Routing:** Computes squared capability-deficit risk plus log-normalized pricing in `< 0.015 ms` (`ModelRouter`) across grouped providers in [configs/models.yaml](configs/models.yaml) with automatic fallback on `429` / `5xx`.
-- **OpenAI-Compatible Streaming Proxy:** Drop-in FastAPI `/v1/models` and `/v1/chat/completions` gateway (`stream=false` and `stream=true` SSE) exposing `X-GLaDOS-Model` and `X-GLaDOS-Tier` routing headers.
+- **Single-Pass Multi-Head Inspection** (`7.82 ms` p50 @ ~495 tok)
+
+  Shares one frozen `jhu-clsp/mmbert-base` forward pass (`1,306 MB` VRAM, `torch.compile` CUDA Graphs) across prompt security (`SecurityHead`), 5D complexity routing (`RouterHead` + `ModelRouter`), and token-level PII/secret redaction (`TokenConvNERHead`).
+
+- **Multilingual & Explicitly Trained on Hindi Corpora**
+
+  Built on multilingual `mmbert-base` and explicitly trained on Hindi & Indic datasets:
+  - **Devanagari Hindi** security/injection splits (`sillaannregi_hindi`, `98.58%` test accuracy)
+  - `MultiJail` (`10` languages) and `rikka_multilingual`
+  - **`maskara_indian_pii`** (`8,000` Indian PAN/Aadhaar/Hinglish rows)
+  - `ai4privacy_openpii` (`4,000` multilingual rows)
+
+- **Pre-Tokenizer Normalizer & Sliding Window**
+
+  Entropy-gated Base64, Hex, URL, and Rot13 decoding (`< 0.05 ms`) paired with configurable overlapping sliding-window scanning (`max_context: 512`, `stride: 384`, `overlap: 128`) to catch long-context tail payloads.
+
+- **Deterministic PII Validation**
+
+  Post-processes neural NER spans via Luhn card checksums, IPv4/IPv6 validation, phone digit bounds, email syntax checks, optional strict Indian PAN / 12-digit Aadhaar Verhoeff checksums, and per-entity confidence thresholds (`PIIValidator`).
+
+- **Cost-Aware Tiered LLM Routing**
+
+  Computes squared capability-deficit risk plus log-normalized pricing in `< 0.015 ms` (`ModelRouter`) across grouped providers in [configs/models.yaml](configs/models.yaml) with automatic fallback on `429` / `5xx`.
+
+- **OpenAI-Compatible Streaming Proxy**
+
+  Drop-in FastAPI `/v1/models` and `/v1/chat/completions` gateway (`stream=false` and `stream=true` SSE) exposing `X-GLaDOS-Model` and `X-GLaDOS-Tier` routing headers.
 
 ---
 
-## Demo
+## <img src="img/icons/demo.svg" width="20" height="20" align="absmiddle" alt="" /> Demo
 
 > Demo screenshots / GIFs coming soon — drop assets into `img/` and embed them below.
 
@@ -95,13 +132,16 @@ flowchart LR
 
 ---
 
-## Benchmarks
+## <img src="img/icons/benchmarks.svg" width="20" height="20" align="absmiddle" alt="" /> Benchmarks
 
 All GLaDOS measurements were recorded on **NVIDIA GeForce RTX 5070 Laptop GPU** (`PyTorch 2.14.1+cu130`, `bfloat16`, verified via `torch.__version__`) over **300 unique leak-free dataset prompts** (`297` benign / `3` unsafe = `1.00%`, from [benchmarks/benchmark_cases_512.py](benchmarks/benchmark_cases_512.py)). Every prompt fits in a **single 512-token CUDA Graph bucket** (`max_windows_per_prompt=1`, zero sliding-window splits):
 
 - **Formatted token lengths** (after `[USER] ` prefix + `[CLS]`/`[SEP]`): **`mean = 495.0` · `median = 495.0` · `min = 441` · `p95 = 510.1` · `max = 512` tokens**
+
 - **Sources:** local held-out `test.parquet` splits (`security`, `routing`, `pii`) topped up via Hugging Face streaming (`ultrachat_200k` `test_sft`, `Nemotron-PII`, `neuralchemy`) deduplicated against all `64,036` `train.parquet` hashes. *(Short unit/adversarial tests for `dry_run_suite.py` remain in [benchmarks/curated_cases.py](benchmarks/curated_cases.py), mean `29.3` / median `23.0` benign tokens.)*
+
 - **Raw benchmark dataset:** [benchmarks/latency_report.json](benchmarks/latency_report.json)
+
 - **Run command:** `python benchmarks/latency_benchmarks.py --suite bench512`
 
 ### 1. GLaDOS vs. Published Guardrails
@@ -188,7 +228,7 @@ Measured against [benchmarks/fake_upstream.py](benchmarks/fake_upstream.py) (0.0
 
 ---
 
-## Per-Head Evaluation Metrics
+## <img src="img/icons/metrics.svg" width="20" height="20" align="absmiddle" alt="" /> Per-Head Evaluation Metrics
 
 GLaDOS executes all three modular heads in a single frozen-backbone pass with zero cross-head drift. Full training iterations, dataset splits ([docs/DATASETS.md](docs/DATASETS.md)), and per-category breakdowns live in each head's dedicated report:
 
@@ -204,16 +244,27 @@ GLaDOS executes all three modular heads in a single frozen-backbone pass with ze
 
 ---
 
-## Design Trade-offs & Known Limitations
+## <img src="img/icons/tradeoffs.svg" width="20" height="20" align="absmiddle" alt="" /> Design Trade-offs & Known Limitations
 
-- **Frozen backbone over joint multi-task fine-tuning:** Only Head 1 adapts the top 6 layers (+ `final_norm`) of `mmbert-base`; Heads 2 and 3 freeze the entire encoder. This buys fast, modular head iteration and **0% cross-head drift** when retraining routing or PII, at the cost of a small accuracy ceiling compared to joint end-to-end training.
-- **`ScalarMix` + `Conv1d` + 12-class `IO` tagging (no CRF / BIO):** Blending the last 7 encoder layers (`ScalarMix` with per-layer `LayerNorm`, equalizing pre-`final_norm` scales) feeds lexical/orthographic cues from upper-middle layers into a lightweight 2-layer `Conv1d` head. Dropping explicit `B-` tags and CRF decoding avoids mid-span `B-` splits and transition-matrix latency while keeping identical redaction spans (`io_tags_to_bio()` runs only at eval time).
-- **Serving & compilation bottlenecks:** Bucketed CUDA Graphs pay a **`31.74 s` warmup cost** at startup before hitting `7.82 ms` p50 (`9.36 ms` p99) at ~495 tokens, and FastAPI has **no dynamic micro-batching** yet—concurrent requests queue behind the single-request engine lock (`stream=false` p50 rises from `12.12 ms` at `c=1` to `46.48 ms` at `c=4`; `stream=true` from `16.51 ms` to `52.88 ms`).
-- **Prompt scope & false-positive limits:** Inspection is currently **single-turn user-prompt only** (`[USER] `)—system prompts, retrieved RAG chunks, and untrusted tool outputs are out of scope (and Head 1 can still false-positive on open-ended phrasing). Head 3's raw **`6.35%` clean-negative PII FPR** (`56 / 882` zero-span test rows; `3.00%` code, `7.00%` chat) and lower raw precision on `API_KEY` (`0.5452`) / `PASSWORD` (`0.6687`) are typically triggered by PR/order/tracking IDs, ports/version strings, or phone-like numbers, which is why `PIIValidator` checksums and confidence thresholds run in front of redaction.
+- **Frozen backbone over joint multi-task fine-tuning**
+
+  Only Head 1 adapts the top 6 layers (+ `final_norm`) of `mmbert-base`; Heads 2 and 3 freeze the entire encoder. This buys fast, modular head iteration and **0% cross-head drift** when retraining routing or PII, at the cost of a small accuracy ceiling compared to joint end-to-end training.
+
+- **`ScalarMix` + `Conv1d` + 12-class `IO` tagging (no CRF / BIO)**
+
+  Blending the last 7 encoder layers (`ScalarMix` with per-layer `LayerNorm`, equalizing pre-`final_norm` scales) feeds lexical/orthographic cues from upper-middle layers into a lightweight 2-layer `Conv1d` head. Dropping explicit `B-` tags and CRF decoding avoids mid-span `B-` splits and transition-matrix latency while keeping identical redaction spans (`io_tags_to_bio()` runs only at eval time).
+
+- **Serving & compilation bottlenecks**
+
+  Bucketed CUDA Graphs pay a **`31.74 s` warmup cost** at startup before hitting `7.82 ms` p50 (`9.36 ms` p99) at ~495 tokens, and FastAPI has **no dynamic micro-batching** yet — concurrent requests queue behind the single-request engine lock (`stream=false` p50 rises from `12.12 ms` at `c=1` to `46.48 ms` at `c=4`; `stream=true` from `16.51 ms` to `52.88 ms`).
+
+- **Prompt scope & false-positive limits**
+
+  Inspection is currently **single-turn user-prompt only** (`[USER] `) — system prompts, retrieved RAG chunks, and untrusted tool outputs are out of scope (and Head 1 can still false-positive on open-ended phrasing). Head 3's raw **`6.35%` clean-negative PII FPR** (`56 / 882` zero-span test rows; `3.00%` code, `7.00%` chat) and lower raw precision on `API_KEY` (`0.5452`) / `PASSWORD` (`0.6687`) are typically triggered by PR/order/tracking IDs, ports/version strings, or phone-like numbers, which is why `PIIValidator` checksums and confidence thresholds run in front of redaction.
 
 ---
 
-## Repository Structure
+## <img src="img/icons/structure.svg" width="20" height="20" align="absmiddle" alt="" /> Repository Structure
 
 ```text
 GLaDOS/
@@ -232,7 +283,7 @@ GLaDOS/
 
 ---
 
-## Quickstart
+## <img src="img/icons/quickstart.svg" width="20" height="20" align="absmiddle" alt="" /> Quickstart
 
 *WSL / Linux setup with `uv`:*
 
@@ -272,26 +323,44 @@ python src/training/pii/train_head3.py
 
 ---
 
-## Roadmap
+## <img src="img/icons/roadmap.svg" width="20" height="20" align="absmiddle" alt="" /> Roadmap
+
+### Shipped
 
 - [x] **Single-pass 3-head engine:** Security classification, 5D complexity routing, and 11-class PII NER running over one shared `mmbert-base` forward pass
+
 - [x] **Multilingual & Hindi training:** Explicit training on Devanagari Hindi, Indian PAN/Aadhaar PII, and cross-lingual jailbreak corpora alongside English benchmarks
+
 - [x] **Bucketed CUDA Graphs (< 10 ms SLA):** Dual `batch=1` `reduce-overhead` and `batch>1` compiled execution delivering `7.82 ms` p50 / `8.75 ms` p95 / `9.36 ms` p99 at ~495 tokens
+
 - [x] **Deterministic PII validator:** Luhn card checksums, strict IPv4/IPv6 checks, phone/email syntax bounds, and optional PAN/Aadhaar Verhoeff validation
+
 - [x] **Cost-aware tier router:** Vectorized `ModelRouter` picking downstream LLMs in `< 0.015 ms` with grouped YAML models and automatic `429`/`5xx` fallback
+
 - [x] **OpenAI-compatible SSE proxy & load suite:** Streaming `/v1/chat/completions`, `/v1/models`, mock upstream server, and curated `p50`/`p95`/`p99` benchmarks
+
+### Planned
+
 - [ ] **Stronger & longer-context base model support:** Add drop-in support for larger encoders and guard models (`ModernBERT-large`, `ettin-encoder-1b`, quantized `Qwen3Guard` / `Qwen3` PI guards) to reduce false positives and generalize beyond dataset templates
+
 - [ ] **Indirect RAG & tool-output security:** Inspect retrieved RAG documents and untrusted `[UNTRUSTED_TOOL]` chunks using explicit provenance boundaries instead of single-turn user messages only
+
 - [ ] **Streaming output ring buffer:** Implement lookahead `OutputRingBuffer` scanning over live SSE deltas to catch split PII/secrets and exfiltration links mid-stream
+
 - [ ] **LLM downstream testing suite:** End-to-end tests validating downstream assistant responses, tool-call arguments, streaming redaction boundaries, and real-world data leakage scenarios
+
 - [ ] **Native Rust preprocessing (`PyO3`):** Complete Rust bindings for entropy-gated Base64/Hex/Rot13/URL normalization to eliminate remaining Python string overhead
+
 - [ ] **Rust API gateway server (replacing FastAPI):** Build an async Rust OpenAI-compatible HTTP/SSE proxy (`axum` / `tokio`) backed by compiled ONNX/TensorRT/libtorch runtime for minimal tail latency at high concurrency
 
 ---
 
-## Documentation
+## <img src="img/icons/docs.svg" width="20" height="20" align="absmiddle" alt="" /> Documentation
 
-- **[Head 1 Engineering Report](docs/HEAD1_SECURITY.md):** Design justifications, dataset iteration history (`Iteration 1 -> 4`), and held-out & curated benchmarks.
-- **[Head 2 & Router Engineering Report](docs/HEAD2_ROUTING.md):** 5D complexity distillation, frozen-backbone training results, and empirical RouteLLM calibration.
-- **[Head 3 PII Engineering Report](docs/HEAD3_PII.md):** 12-class `IO` tagging, 7-layer `ScalarMix`, `PIIValidator` rules, and held-out/dry-run benchmarks.
-- **[Dataset Documentation](docs/DATASETS.md):** Sources, filtering/canonicalization rules, and splits across Heads 1, 2, and 3.
+- **[Head 1 Engineering Report](docs/HEAD1_SECURITY.md)** — Design justifications, dataset iteration history (`Iteration 1 -> 4`), and held-out & curated benchmarks.
+
+- **[Head 2 & Router Engineering Report](docs/HEAD2_ROUTING.md)** — 5D complexity distillation, frozen-backbone training results, and empirical RouteLLM calibration.
+
+- **[Head 3 PII Engineering Report](docs/HEAD3_PII.md)** — 12-class `IO` tagging, 7-layer `ScalarMix`, `PIIValidator` rules, and held-out/dry-run benchmarks.
+
+- **[Dataset Documentation](docs/DATASETS.md)** — Sources, filtering/canonicalization rules, and splits across Heads 1, 2, and 3.
