@@ -3,7 +3,7 @@
 # every model inside that group stays disabled even if its own `enabled` flag is `true`.
 
 routing:
-  lambda_cost: 0.022         # Calibrated Pareto knob against squared Head 2 deficit scale
+  lambda_cost: 0.020         # Calibrated Pareto knob against squared Head 2 deficit scale
   cost_floor_per_1m: 0.25    # Smooths log-cost spacing from $0.24 budget to $32 ultra-frontier
   cost_blend:
     input_weight: 0.25       # Blended cost = 0.25 * input + 0.75 * output
@@ -11,7 +11,7 @@ routing:
   axis_weights:
     creativity_scope: 1.2
     reasoning: 8.0           # Compensates for Head 2's compressed [0.01, 0.40] reasoning range
-    constraint_ct: 1.8
+    constraint_ct: 2.6       # Better separates high-constraint multi-part specs (0.72+) from mid (0.55-0.63)
     domain_knowledge: 0.8
     contextual_knowledge: 0.15
 
@@ -80,7 +80,7 @@ groups:
             # AA-Briefcase Elo 1487 | AA v5 Index 25, GPQA ~87-88%, HLE-D 11.1% | AutoBench-AA 57.9%, TB 4.1 21.2% | DeepSWE 61.8%, CritPt v2 14% | MMMU-Pro 76.0%, 1M ctx, Vision+Video
             creativity_scope: 0.68
             reasoning: 0.15
-            constraint_ct: 0.78
+            constraint_ct: 0.68
             domain_knowledge: 0.78
             contextual_knowledge: 0.72
 
@@ -96,7 +96,7 @@ groups:
             # 320B/18B MoE | AA v5 Index 28 (v4.1.1 57) | AutoBench 48.8% | DeepSWE v1.1 63.4%, Vals SWE 92.0%, LiveCodeBench 80.5% | Hybrid sparse+linear 1M ctx, Vision
             creativity_scope: 0.76
             reasoning: 0.24
-            constraint_ct: 0.76
+            constraint_ct: 0.82
             domain_knowledge: 0.86
             contextual_knowledge: 0.78
   gemini:
